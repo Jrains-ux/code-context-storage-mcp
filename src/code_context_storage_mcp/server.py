@@ -1,48 +1,67 @@
-import argparse, json, sys
+import argparse,json,sys
 from .store import Store
-
-TOOLS = {
- "put_node":"Persist a validated code fact node.", "put_edge":"Persist a validated code relation.",
- "put_evidence":"Persist immutable evidence metadata.", "put_node_semantic":"Persist candidate or accepted node semantics.",
- "rebuild_semantic_index":"Rebuild derived semantic_fts for a commit.", "get_nodes":"Read nodes by repository, file, or IDs.",
- "get_edges":"Read edges by node IDs or repository.", "search_nodes":"Search accepted semantic terms.",
- "traverse_graph":"Deterministically traverse the code graph.", "record_analysis_run":"Create or update analysis run state.",
- "get_analysis_run":"Read an analysis run.", "health":"Check schema and storage readiness."
-}
-REQUIRED={"put_node": ["node"], "put_edge":["edge"], "put_evidence":["evidence"], "put_node_semantic":["semantic"], "rebuild_semantic_index":["repository_id","target_commit"], "get_nodes":["repository_id"], "get_edges":["repository_id"], "search_nodes":["repository_id","term"], "traverse_graph":["node_ids"], "record_analysis_run":["run"], "get_analysis_run":["run_id"], "health":[]}
-
-def call(store, name, a):
-    missing=[k for k in REQUIRED[name] if k not in a]
-    if missing: raise ValueError("missing required arguments: "+", ".join(missing))
-    if name.startswith("put_"):
-        table={"put_node":"node","put_edge":"edge","put_evidence":"evidence","put_node_semantic":"node_semantic"}[name]
-        return {"ok":True,"table":table,"id":store.upsert(table,a[table if table != "node_semantic" else "semantic"])}
-    if name=="get_nodes": return {"ok":True,"nodes":store.get_nodes(a["repository_id"],a.get("node_ids"),a.get("file_path"),a.get("target_commit"))}
-    if name=="get_edges":
-        q="SELECT * FROM edge WHERE repository_id=?"; args=[a["repository_id"]]
-        if a.get("node_ids"): q+=" AND (from_node_id IN (%s) OR to_node_id IN (%s))" % (",".join("?"*len(a["node_ids"])),",".join("?"*len(a["node_ids"]))); args += a["node_ids"]*2
-        return {"ok":True,"edges":[dict(r) for r in store.db.execute(q,args)]}
-    if name=="search_nodes": return {"ok":True,"matches":store.search(a["repository_id"],a["term"],a.get("limit",20))}
-    if name=="traverse_graph": return {"ok":True,"edges":store.traverse(a["node_ids"],a.get("depth",1),a.get("direction","out"),a.get("limit",100))}
-    if name=="rebuild_semantic_index": return {"ok":True,"terms":store.rebuild_fts(a["repository_id"],a["target_commit"])}
-    if name=="record_analysis_run":
-        r=a["run"]; store.db.execute("INSERT INTO analysis_runs(run_id,repository_id,target_commit,status,coverage_json,failure_reason,completed_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status,coverage_json=excluded.coverage_json,failure_reason=excluded.failure_reason,completed_at=excluded.completed_at",(r["run_id"],r["repository_id"],r["target_commit"],r["status"],json.dumps(r.get("coverage",{})),r.get("failure_reason"),r.get("completed_at"))); store.db.commit(); return {"ok":True,"run_id":r["run_id"]}
-    if name=="get_analysis_run":
-        row=store.db.execute("SELECT * FROM analysis_runs WHERE run_id=?",(a["run_id"],)).fetchone(); return {"ok":bool(row),"run":dict(row) if row else None}
-    return {"ok":True,"status":"ready"}
-
+from .contracts import TOOLS
+from .validators import *
+DESC={n:n.replace('_',' ') for n in TOOLS}
+def schema(name):
+ c={'type':'object','required':[],'properties':{}}
+ if name in ('code_facts_validate','code_facts_commit'): c['required']=['context']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'nodes':{'type':'array'},'evidence':{'type':'array'},'idempotency_key':{'type':'string'}}
+ elif name in ('edge_validate','edge_batch_upsert'): c['required']=['context','edges']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'edges':{'type':'array'},'idempotency_key':{'type':'string'}}
+ elif name in ('node_semantic_validate','node_semantic_batch_upsert'): c['required']=['context','semantics']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'semantics':{'type':'array'},'idempotency_key':{'type':'string'}}
+ elif name=='graph_context_get': c['required']=['repository_id','target_commit','start_node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'start_node_ids':{'type':'array'},'direction':{'enum':['out','in','both']},'depth':{'type':'integer'},'edge_types':{'type':'array'},'node_budget':{'type':'integer'},'edge_budget':{'type':'integer'},'include':{'type':'array'}}
+ elif name=='node_batch_get': c['required']=['repository_id','target_commit','node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'node_ids':{'type':'array'},'file_path':{'type':'string'}}
+ else: c['required']=['repository_id','target_commit','evidence_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'evidence_ids':{'type':'array'},'include_snippet':{'type':'boolean'}}
+ return c
+def handle(s,name,a):
+ if name not in TOOLS: raise ValidationError('unknown tool','unknown_tool')
+ if name in ('code_facts_validate','code_facts_commit'):
+  c=a['context'];context(c); ns=a.get('nodes',[]); es=a.get('evidence',[]); [validate_evidence(e,c) for e in es]; [validate_node(n,c) for n in ns]; refs={x for n in ns for x in n['evidence_refs']}; missing=refs-{e['evidence_id'] for e in es};
+  if missing: raise ValidationError('evidence_refs must be closed',details={'missing':sorted(missing)})
+  result={'valid':True,'node_count':len(ns),'evidence_count':len(es),'errors':[],'warnings':[]}
+  if name.endswith('commit'):
+   key=a.get('idempotency_key'); old=s.idem(key) if key else None
+   if old:return {**old,'idempotent_replay':True}
+   s.atomic_facts(ns,es); result={'committed':True,'node_ids':[n['node_id'] for n in ns],'evidence_ids':[e['evidence_id'] for e in es],'idempotent_replay':False};
+   if key:s.save_idem(key,result)
+  return result
+ if name in ('edge_validate','edge_batch_upsert'):
+  c=a['context'];context(c); km=s.node_kind_map(c); [validate_edge(e,c,km) for e in a['edges']]; result={'valid':True,'accepted_edge_ids':[e['edge_id'] for e in a['edges']],'rejected':[]}
+  if name.endswith('upsert'):
+   key=a.get('idempotency_key'); old=s.idem(key) if key else None
+   if old:return {**old,'idempotent_replay':True}
+   s.atomic_edges(a['edges']); result={'committed':True,'edge_ids':[e['edge_id'] for e in a['edges']],'rejected':[],'idempotent_replay':False};
+   if key:s.save_idem(key,result)
+  return result
+ if name in ('node_semantic_validate','node_semantic_batch_upsert'):
+  c=a['context'];context(c); ids={n['node_id'] for n in s.nodes(c)}; [validate_semantic(x,c,ids) for x in a['semantics']]; result={'valid':True,'accepted_semantic_ids':[x['semantic_id'] for x in a['semantics']],'errors':[]}
+  if name.endswith('upsert'):
+   key=a.get('idempotency_key'); old=s.idem(key) if key else None
+   if old:return {**old,'idempotent_replay':True}
+   s.atomic_semantics(a['semantics']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'idempotent_replay':False};
+   if key:s.save_idem(key,result)
+  return result
+ if name=='node_batch_get':
+  c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; rows=s.nodes(c,a['node_ids'],a.get('file_path')); found={x['node_id'] for x in rows}; return {'nodes':rows,'missing_node_ids':[x for x in a['node_ids'] if x not in found],'target_commit':c['target_commit']}
+ if name=='evidence_batch_get':
+  c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; rows=s.evidence(c,a['evidence_ids']); found={x['evidence_id'] for x in rows};
+  if not a.get('include_snippet'):
+   for x in rows:x.pop('snippet',None)
+  return {'evidence':rows,'missing_evidence_ids':[x for x in a['evidence_ids'] if x not in found],'target_commit':c['target_commit']}
+ c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; ns,es,tr=s.graph(c,a['start_node_ids'],a.get('direction','out'),a.get('depth',1),a.get('edge_types'),a.get('node_budget',100),a.get('edge_budget',200)); return {'nodes':ns,'edges':es,'node_semantics':[],'evidence':[],'truncated':tr,'target_commit':c['target_commit']}
 def main(argv=None):
-    p=argparse.ArgumentParser(); p.add_argument("--database",default=".data/context.db"); args=p.parse_args(argv); store=Store(args.database)
-    try:
-        for line in sys.stdin:
-            try:
-                req=json.loads(line); method=req.get("method"); rid=req.get("id")
-                if method=="initialize": result={"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"code-context-storage-mcp","version":"0.1.0"}}
-                elif method=="tools/list": result={"tools":[{"name":n,"description":d,"inputSchema":{"type":"object"}} for n,d in TOOLS.items()]}
-                elif method=="tools/call":
-                    n=req.get("params",{}).get("name"); result=call(store,n,req.get("params",{}).get("arguments",{})); result={"content":[{"type":"text","text":json.dumps(result,ensure_ascii=False)}],"isError":not result.get("ok",False)}
-                else: raise ValueError("method not found")
-                print(json.dumps({"jsonrpc":"2.0","id":rid,"result":result},ensure_ascii=False),flush=True)
-            except Exception as e: print(json.dumps({"jsonrpc":"2.0","id":locals().get("rid"),"error":{"code":-32602,"message":str(e)}},ensure_ascii=False),flush=True)
-    finally: store.close()
-if __name__=="__main__": main()
+ p=argparse.ArgumentParser();p.add_argument('--database',default='.data/context.db');s=Store(p.parse_args(argv).database)
+ try:
+  for line in sys.stdin:
+   rid=None
+   try:
+    req=json.loads(line);rid=req.get('id');m=req.get('method')
+    if m=='initialize':r={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'code-context-storage-mcp','version':'0.2.0'}}
+    elif m=='tools/list':r={'tools':[{'name':n,'description':DESC[n],'inputSchema':schema(n)} for n in TOOLS]}
+    elif m=='tools/call':
+     pms=req.get('params',{}); out=handle(s,pms.get('name'),pms.get('arguments',{}));r={'content':[{'type':'text','text':json.dumps(out,ensure_ascii=False)}]}
+    else:raise ValidationError('method not found','method_not_found')
+    print(json.dumps({'jsonrpc':'2.0','id':rid,'result':r},ensure_ascii=False),flush=True)
+   except Exception as e:
+    print(json.dumps({'jsonrpc':'2.0','id':rid,'error':{'code':getattr(e,'code','invalid_request'),'message':str(e),'retryable':getattr(e,'retryable',False),'details':getattr(e,'details',{})}},ensure_ascii=False),flush=True)
+ finally:s.close()
+if __name__=='__main__':main()

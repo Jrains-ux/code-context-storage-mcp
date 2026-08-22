@@ -48,3 +48,14 @@ CREATE INDEX IF NOT EXISTS edge_from_idx ON edge(from_node_id);
 CREATE INDEX IF NOT EXISTS edge_to_idx ON edge(to_node_id);
 CREATE INDEX IF NOT EXISTS node_file_idx ON node(repository_id, file_path, target_commit);
 CREATE INDEX IF NOT EXISTS semantic_term_idx ON semantic_fts(repository_id, normalized_term, status);
+
+CREATE TRIGGER IF NOT EXISTS evidence_immutable_update
+BEFORE UPDATE ON evidence
+BEGIN
+  SELECT RAISE(ABORT, 'evidence is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS evidence_immutable_delete
+BEFORE DELETE ON evidence
+BEGIN
+  SELECT RAISE(ABORT, 'evidence is immutable');
+END;

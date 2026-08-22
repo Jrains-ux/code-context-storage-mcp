@@ -1,59 +1,72 @@
-import json
-import sqlite3
+import json, sqlite3
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
-
+ROOT=Path(__file__).resolve().parents[2]
 class Store:
-    def __init__(self, database):
-        Path(database).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(database)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA foreign_keys=ON")
-        self.db.executescript((ROOT / "migrations/001_initial.sql").read_text(encoding="utf-8"))
-
-    def close(self): self.db.close()
-    def _json(self, value): return json.dumps(value, ensure_ascii=False, sort_keys=True)
-
-    def upsert(self, table, record):
-        allowed = {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}
-        data = {k: v for k, v in record.items() if k in allowed}
-        for key in list(data):
-            if key.endswith("_json") and not isinstance(data[key], str): data[key] = self._json(data[key])
-        if table == "edge":
-            data["is_heuristic"] = int(bool(data["is_heuristic"]))
-        cols = list(data); marks = ",".join("?" for _ in cols)
-        updates = ",".join(f"{c}=excluded.{c}" for c in cols if c not in {"node_id", "edge_id", "evidence_id", "semantic_id"})
-        key = {"node":"node_id", "edge":"edge_id", "evidence":"evidence_id", "node_semantic":"semantic_id"}[table]
-        self.db.execute(f"INSERT INTO {table} ({','.join(cols)}) VALUES ({marks}) ON CONFLICT({key}) DO UPDATE SET {updates}", [data[c] for c in cols])
-        self.db.commit(); return data[key]
-
-    def get_nodes(self, repository_id, node_ids=None, file_path=None, target_commit=None):
-        q = "SELECT * FROM node WHERE repository_id=?"; args=[repository_id]
-        if target_commit: q += " AND target_commit=?"; args.append(target_commit)
-        if file_path: q += " AND file_path=?"; args.append(file_path)
-        if node_ids: q += " AND node_id IN (%s)" % ",".join("?"*len(node_ids)); args.extend(node_ids)
-        return [dict(r) for r in self.db.execute(q, args)]
-
-    def search(self, repository_id, term, limit=20):
-        rows = self.db.execute("SELECT nodes_json FROM semantic_fts WHERE repository_id=? AND normalized_term LIKE ? AND status='accepted' LIMIT ?", (repository_id, f"%{term}%", limit))
-        ids=[]
-        for row in rows: ids.extend(json.loads(row[0]))
-        return ids[:limit]
-
-    def traverse(self, node_ids, depth=1, direction="out", limit=100):
-        if not node_ids: return []
-        seed=",".join("?"*len(node_ids)); args=list(node_ids)+[depth,limit]
-        join = "e.from_node_id = walk.node_id" if direction == "out" else "e.to_node_id = walk.node_id" if direction == "in" else "(e.from_node_id = walk.node_id OR e.to_node_id = walk.node_id)"
-        q=f"WITH RECURSIVE walk(node_id, depth) AS (SELECT node_id,0 FROM node WHERE node_id IN ({seed}) UNION ALL SELECT CASE WHEN e.from_node_id=walk.node_id THEN e.to_node_id ELSE e.from_node_id END, walk.depth+1 FROM edge e JOIN walk ON {join} WHERE walk.depth < ?) SELECT DISTINCT edge_id FROM edge WHERE from_node_id IN (SELECT node_id FROM walk) OR to_node_id IN (SELECT node_id FROM walk) LIMIT ?"
-        return [dict(r) for r in self.db.execute(q,args)]
-
-    def rebuild_fts(self, repository_id, target_commit):
-        self.db.execute("DELETE FROM semantic_fts WHERE repository_id=? AND target_commit=?", (repository_id,target_commit))
-        rows=self.db.execute("SELECT business_terms_json,node_id,semantic_id FROM node_semantic WHERE repository_id=? AND target_commit=? AND status='accepted'",(repository_id,target_commit))
-        terms={}
-        for raw,nid,sid in rows:
-            for term in json.loads(raw):
-                key=term["normalized_term"]; terms.setdefault(key,[]).append({"node_id":nid,"semantic_id":sid,"match_type":term.get("match_type","exact")})
-        for term,nodes in terms.items(): self.db.execute("INSERT INTO semantic_fts VALUES (?,?,?,?,?,?,?)",(term,repository_id,None,self._json(nodes),"accepted",None,target_commit))
-        self.db.commit(); return len(terms)
+ def __init__(self,database):
+  Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON'); self.db.executescript((ROOT/'migrations/001_initial.sql').read_text(encoding='utf-8')); self.db.execute('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY,result_json TEXT NOT NULL)'); self.db.commit()
+ def close(self): self.db.close()
+ enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
+ def dec(self,row):
+  d=dict(row)
+  for k,v in list(d.items()):
+   if k.endswith('_json') and isinstance(v,str): d[k[:-5]]=json.loads(v); d.pop(k,None)
+  return d
+ def _insert(self,table,r,key):
+  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json'}
+  r={aliases.get(k,k):v for k,v in r.items()}
+  allowed={x[1] for x in self.db.execute(f'PRAGMA table_info({table})')}; r={k:v for k,v in r.items() if k in allowed}
+  for k in list(r):
+   if k.endswith('_json') and not isinstance(r[k],str): r[k]=self.enc(r[k])
+  cols=list(r); marks=','.join('?'*len(cols)); updates=','.join(f'{c}=excluded.{c}' for c in cols if c!=key)
+  colsql=','.join(cols)
+  self.db.execute(f'INSERT INTO {table} ({colsql}) VALUES ({marks}) ON CONFLICT({key}) DO UPDATE SET {updates}',[r[c] for c in cols]); return r[key]
+ def atomic_facts(self,nodes,evidence):
+  with self.db:
+   for e in evidence:self._insert('evidence',e,'evidence_id')
+   for n in nodes:self._insert('node',n,'node_id')
+ def atomic_edges(self,edges):
+  with self.db:
+   for e in edges:self._insert('edge',e,'edge_id')
+ def atomic_semantics(self,ss):
+  with self.db:
+   for s in ss:self._insert('node_semantic',s,'semantic_id')
+ def upsert(self,table,record):
+  return self._insert(table,record,{'node':'node_id','edge':'edge_id','evidence':'evidence_id','node_semantic':'semantic_id'}[table])
+ def rebuild_fts(self,repository_id,target_commit):
+  self.db.execute('DELETE FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)); terms=set()
+  for r in self.db.execute("SELECT business_terms_json,node_id,semantic_id FROM node_semantic WHERE repository_id=? AND target_commit=? AND status IN ('accepted','candidate')",(repository_id,target_commit)):
+   for t in json.loads(r[0]):
+    k=t.get('normalized_term') or t.get('term'); terms.add(k); self.db.execute('INSERT OR REPLACE INTO semantic_fts VALUES (?,?,?,?,?,?,?)',(k,repository_id,t.get('concept_id'),self.enc([{'node_id':r[1],'semantic_id':r[2]}]),'accepted',None,target_commit))
+  self.db.commit(); return len(terms)
+ def search(self,repository_id,term,limit=20):
+  rows=self.db.execute("SELECT nodes_json FROM semantic_fts WHERE repository_id=? AND normalized_term LIKE ? LIMIT ?",(repository_id,'%'+term+'%',limit)); out=[]
+  for r in rows: out.extend(json.loads(r[0]))
+  return out[:limit]
+ def traverse(self,node_ids,depth=1,direction='out',limit=100):
+  c={'repository_id':self.db.execute('SELECT repository_id FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0],'target_commit':self.db.execute('SELECT target_commit FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0]}; return self.graph(c,node_ids,direction,depth, node_budget=100, edge_budget=limit)[1]
+ def idem(self,key):
+  r=self.db.execute('SELECT result_json FROM idempotency WHERE key=?',(key,)).fetchone(); return json.loads(r[0]) if r else None
+ def save_idem(self,key,result): self.db.execute('INSERT OR REPLACE INTO idempotency VALUES (?,?)',(key,self.enc(result))); self.db.commit()
+ def nodes(self,c,ids=None,file_path=None):
+  q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
+  if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
+  if file_path:q+=' AND file_path=?'; a.append(file_path)
+  return [self.dec(r) for r in self.db.execute(q,a)]
+ def evidence(self,c,ids):
+  q=f"SELECT * FROM evidence WHERE repository_id=? AND source_revision=? AND evidence_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+ def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
+ def graph(self,c,seeds,direction='out',depth=1,edge_types=None,node_budget=100,edge_budget=200):
+  seen=set(seeds); frontier=set(seeds); edges={}
+  for _ in range(depth):
+   if not frontier:break
+   clauses=[]; args=[]
+   for n in frontier:
+    if direction in ('out','both'):clauses.append('from_node_id=?');args.append(n)
+    if direction in ('in','both'):clauses.append('to_node_id=?');args.append(n)
+   rows=self.db.execute('SELECT * FROM edge WHERE repository_id=? AND target_commit=? AND ('+' OR '.join(clauses)+')',[c['repository_id'],c['target_commit'],*args]); nxt=set()
+   for r in rows:
+    d=self.dec(r)
+    if edge_types and d['edge_type'] not in edge_types:continue
+    edges[d['edge_id']]=d; nxt.add(d['to_node_id'] if d['from_node_id'] in frontier else d['from_node_id'])
+   frontier=nxt-seen;seen|=nxt
+  return self.nodes(c,list(seen))[:node_budget],list(edges.values())[:edge_budget],len(seen)>node_budget or len(edges)>edge_budget
