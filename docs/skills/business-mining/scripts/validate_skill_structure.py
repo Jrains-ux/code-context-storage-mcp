@@ -9,7 +9,8 @@ required = [
     "templates/business-candidates.json", "templates/concepts.json", "templates/contexts.json",
     "templates/mappings.json", "templates/coverage-report.json", "templates/process-log.md",
     "templates/source-read-plan.json", "templates/source-investigation.json",
-    "scripts/validate_artifacts.py", "tests/test_validate_artifacts.py"
+    "scripts/validate_artifacts.py", "scripts/run_mcp_tool.py",
+    "tests/test_validate_artifacts.py", "tests/test_real_mcp_tool_adapter.py"
 ]
 errors = [f"missing: {p}" for p in required if not (root / p).is_file()]
 for p in required:

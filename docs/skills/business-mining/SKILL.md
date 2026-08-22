@@ -34,6 +34,7 @@ This skill has one operation: mine business knowledge for selected completed Mod
 - [references/mcp-tool-contract.md](references/mcp-tool-contract.md)
 - [scripts/validate_artifacts.py](scripts/validate_artifacts.py)
 - [scripts/validate_skill_structure.py](scripts/validate_skill_structure.py)
+- [scripts/run_mcp_tool.py](scripts/run_mcp_tool.py)
 
 ## Hard Rules
 

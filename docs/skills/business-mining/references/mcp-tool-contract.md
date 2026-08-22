@@ -2,6 +2,12 @@
 
 Business Mining never accesses SQLite or physical graph tables directly.
 
+`scripts/run_mcp_tool.py` sends one JSON-RPC request to the executable configured by
+`BUSINESS_MINING_MCP_COMMAND`. The value must be a JSON command array. The adapter
+permits only the nine tools in this document, rejects malformed JSON-RPC responses,
+and writes the MCP `result` to the requested output file. Missing configuration is a
+retryable runtime failure, not permission to access SQLite directly.
+
 | Tool | Input | Output | Server flow |
 |---|---|---|---|
 | `graph_context_get` | repository, commit, seeds, budgets, include flags | Node/Edge/Semantic/Evidence context | validate scope -> deterministic graph read |
