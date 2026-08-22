@@ -1,0 +1,28 @@
+{
+  "schema_version": "2.0",
+  "target_commit": "0123456789abcdef0123456789abcdef01234567",
+  "analysis_mode": "ai_file_analysis",
+  "rules": [
+    {
+      "rule_id": "java.class",
+      "status": "confirmed",
+      "enabled": true,
+      "language": "java",
+      "kind": "Behavior",
+      "candidate_object": "class",
+      "sub_kind": "service_class",
+      "create_when": ["Class has @Service annotation and an implementation body."],
+      "required_facts": {"declaring_type":"class declaration","parameter_types":"not applicable: empty list","return_type":"not applicable: void"},
+      "optional_facts": ["annotations"],
+      "do_not_create_when": ["Class is a DTO, entity, enum, or interface covered by another rule."],
+      "uncertainty_policy": "unresolved",
+      "evidence": [
+        {
+          "path": "src/main/java/com/example/OrderService.java",
+          "location": "line:10",
+          "reason": "Representative Java class declaration."
+        }
+      ]
+    }
+  ]
+}

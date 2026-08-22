@@ -1,0 +1,14 @@
+{
+  "repository_path": "<absolute-or-canonical-repository-path>",
+  "target_commit": "<full-git-commit-sha>",
+  "modules": [
+    {
+      "module_id": "<stable-module-id>",
+      "path": "<repository-relative-module-path>",
+      "file_paths": ["<repository-relative-source-path>"],
+      "rationale": "<evidence-backed module boundary rationale>"
+    }
+  ],
+  "unassigned_files": [],
+  "ambiguous_files": []
+}

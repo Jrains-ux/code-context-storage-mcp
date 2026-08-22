@@ -1,0 +1,28 @@
+{
+  "schema_version": "2.0",
+  "target_commit": "<full-git-commit-sha>",
+  "analysis_mode": "ai_file_analysis",
+  "rules": [
+    {
+      "rule_id": "<language>.<node-type>",
+      "status": "confirmed",
+      "enabled": true,
+      "language": "<language>",
+      "kind": "Behavior",
+      "candidate_object": "method",
+      "sub_kind": "<fine-grained-node-type>",
+      "create_when": ["<source-evidenced conditions for creating this node>"],
+      "required_facts": {"declaring_type":"<direct source fact>","parameter_types":"<direct source fact>","return_type":"<direct source fact>"},
+      "optional_facts": ["annotations", "modifiers"],
+      "do_not_create_when": ["<source-evidenced exclusion conditions>"],
+      "uncertainty_policy": "unresolved",
+      "evidence": [
+        {
+          "path": "<repository-relative-path>",
+          "location": "<source-location>",
+          "reason": "<why-this-sample-confirms-the-rule>"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "module_id": "<stable-module-id>",
+  "module_path": "<repository-relative-module-path>",
+  "repository_path": "<absolute-or-canonical-repository-path>",
+  "target_commit": "<full-git-commit-sha>",
+  "status": "pending",
+  "files": [
+    {
+      "path": "<repository-relative-source-path>",
+      "language": "<language>",
+      "content_hash": "<sha256>",
+      "status": "pending",
+      "failure_reason": null
+    }
+  ]
+}

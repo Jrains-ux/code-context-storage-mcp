@@ -1,0 +1,17 @@
+{
+  "repository_path": "<absolute-or-canonical-repository-path>",
+  "source_ref": "<branch-tag-or-commit-input>",
+  "target_commit": "<full-git-commit-sha>",
+  "include_paths": [],
+  "exclude_paths": [],
+  "languages": [],
+  "status": "pending",
+  "modules": [
+    {
+      "module_id": "<stable-module-id>",
+      "path": "<repository-relative-module-path>",
+      "manifest_path": "modules/<stable-module-id>/manifest.json",
+      "status": "pending"
+    }
+  ]
+}

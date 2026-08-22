@@ -1,0 +1,17 @@
+{
+  "repository_path": "E:/example/order-service",
+  "source_ref": "main",
+  "target_commit": "0123456789abcdef0123456789abcdef01234567",
+  "include_paths": ["src"],
+  "exclude_paths": [],
+  "languages": ["java"],
+  "status": "completed",
+  "modules": [
+    {
+      "module_id": "order-service",
+      "path": "order-service",
+      "manifest_path": "modules/order-service/manifest.json",
+      "status": "completed"
+    }
+  ]
+}

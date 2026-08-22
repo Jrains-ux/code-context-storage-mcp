@@ -1,0 +1,16 @@
+{
+  "module_id": "order-service",
+  "module_path": "order-service",
+  "repository_path": "E:/example/order-service",
+  "target_commit": "0123456789abcdef0123456789abcdef01234567",
+  "status": "completed",
+  "files": [
+    {
+      "path": "order-service/src/main/java/com/example/OrderService.java",
+      "language": "java",
+      "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "completed",
+      "failure_reason": null
+    }
+  ]
+}
