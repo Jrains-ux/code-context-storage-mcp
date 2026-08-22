@@ -25,7 +25,7 @@ def test_invalid_payload_and_semantic_status_are_rejected(tmp_path):
  except Exception as exc: assert 'payload missing' in str(exc)
  else: assert False
  handle(s,'code_facts_commit',{'context':c,'evidence':[e],'nodes':[n]})
- sem={'semantic_id':'s','node_id':'n','repository_id':'r','summary':'x','business_terms':[],'semantic_source':'ai_inferred','evidence_refs':['ev'],'status':'candidate','target_commit':'c'}
+ sem={'semantic_id':'s','node_id':'n','repository_id':'r','summary':'x','business_terms':[{'term':'x','normalized_term':'x','match_type':'exact','evidence_refs':['ev']}],'semantic_source':'ai_inferred','evidence_refs':['ev'],'status':'candidate','target_commit':'c'}
  assert handle(s,'node_semantic_batch_upsert',{'context':c,'semantics':[sem]})['committed']
  try: handle(s,'node_semantic_validate',{'context':c,'semantics':[{**sem,'status':'accepted'}]})
  except Exception: pass
