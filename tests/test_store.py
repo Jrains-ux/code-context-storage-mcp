@@ -4,6 +4,25 @@ import sqlite3
 from code_context_storage_mcp.store import Store
 
 
+def test_business_migration_creates_all_business_tables_and_indexes(tmp_path):
+    store = Store(str(tmp_path / "context.db"))
+    tables = {
+        row[0]
+        for row in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    indexes = {
+        row[0]
+        for row in store.db.execute("SELECT name FROM sqlite_master WHERE type='index'")
+    }
+    assert {
+        "business_scope", "business_domain", "business_concept",
+        "business_context", "biz_mapping", "biz_mapping_step",
+        "business_coverage",
+    } <= tables
+    assert {"biz_mapping_context_idx", "biz_mapping_step_mapping_idx"} <= indexes
+    store.close()
+
+
 def business_directory(context):
     common = {"repository_id": context["repository_id"], "target_commit": context["target_commit"], "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev"]}
     return {

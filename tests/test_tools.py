@@ -13,6 +13,18 @@ def test_tools_are_narrow_and_schematized():
  assert len(TOOLS)==16
  assert all(schema(x)['type']=='object' and schema(x)['required'] for x in TOOLS)
 
+
+def test_business_tool_contract_is_registered():
+ expected = {
+  'business_candidates_validate', 'business_directory_batch_upsert',
+  'business_contexts_batch_upsert', 'business_mappings_validate',
+  'business_mappings_batch_upsert', 'business_coverage_record',
+ }
+ read_support = {'graph_context_get', 'node_batch_get', 'evidence_batch_get'}
+ assert expected <= set(TOOLS)
+ assert read_support <= set(TOOLS)
+ assert all(schema(name)['type'] == 'object' for name in expected | read_support)
+
 def test_commit_is_atomic_and_idempotent(tmp_path):
  s=Store(str(tmp_path/'db')); c,e,n=facts()
  out=handle(s,'code_facts_commit',{'context':c,'evidence':[e],'nodes':[n],'idempotency_key':'x'})

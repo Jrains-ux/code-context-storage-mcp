@@ -69,6 +69,11 @@ def _business_record(record, ctx, evidence_ids, required):
     if record.get("status") != BUSINESS_CANDIDATE_STATUS or record.get("source") != BUSINESS_AI_SOURCE: raise ValidationError("business records must be ai_inferred candidates")
     if not set(record.get("evidence_refs",[])) <= evidence_ids: raise ValidationError("business evidence_refs must exist", "not_found")
 
+def validate_business_candidates(candidates, ctx, evidence_ids):
+    if not isinstance(candidates, list): raise ValidationError("candidates must be an array")
+    for candidate in candidates:
+        _business_record(candidate, ctx, evidence_ids, ("evidence_refs", "status", "source"))
+
 def validate_business_directory(directory, ctx, evidence_ids):
     for key, identifier, required in (("scopes","scope_id",("scope_id","name","summary","evidence_refs","status","source")),("domains","domain_id",("domain_id","scope_id","name","summary","evidence_refs","status","source")),("concepts","concept_id",("concept_id","domain_id","name","normalized_name","summary","evidence_refs","status","source"))):
         if not isinstance(directory.get(key),list): raise ValidationError(f"{key} must be an array")
@@ -78,16 +83,23 @@ def validate_business_directory(directory, ctx, evidence_ids):
     domain_ids={record["domain_id"] for record in directory["domains"]}
     if any(record["domain_id"] not in domain_ids for record in directory["concepts"]): raise ValidationError("concept domain not found")
 
-def validate_business_contexts(contexts, ctx, concept_ids, evidence_ids):
+def validate_business_contexts(contexts, ctx, concept_ids, node_ids, evidence_ids):
+    if not isinstance(contexts, list): raise ValidationError("contexts must be an array")
     for record in contexts:
         _business_record(record,ctx,evidence_ids,("context_id","concept_id","name","summary","trigger_node_ids","evidence_refs","status","source"))
         if record["concept_id"] not in concept_ids: raise ValidationError("context concept not found", "not_found")
+        if not set(record["trigger_node_ids"]) <= node_ids: raise ValidationError("context trigger node not found", "not_found")
 
-def validate_business_mapping(mapping, ctx, directory_ids, context_ids, node_ids, edge_ids, evidence_ids):
+def validate_business_mapping(mapping, ctx, directory, contexts, node_ids, edge_ids, evidence_ids):
     required=("mapping_id","biz_id","scope_id","domain_id","concept_id","context_id","document_type","title","requirement","summary","preconditions","trigger","steps","state_changes","data_changes","side_effects","nodes","edges","evidence_refs","status","source","created_at","updated_at")
     _business_record(mapping,ctx,evidence_ids,required)
     if mapping["document_type"] not in BUSINESS_DOCUMENT_TYPES: raise ValidationError("invalid business document_type")
-    if mapping["scope_id"] not in directory_ids["scopes"] or mapping["domain_id"] not in directory_ids["domains"] or mapping["concept_id"] not in directory_ids["concepts"] or mapping["context_id"] not in context_ids: raise ValidationError("business directory reference not found", "not_found")
+    scopes={item["scope_id"]:item for item in directory["scopes"]}
+    domains={item["domain_id"]:item for item in directory["domains"]}
+    concepts={item["concept_id"]:item for item in directory["concepts"]}
+    context_by_id={item["context_id"]:item for item in contexts}
+    if mapping["scope_id"] not in scopes or mapping["domain_id"] not in domains or mapping["concept_id"] not in concepts or mapping["context_id"] not in context_by_id: raise ValidationError("business directory reference not found", "not_found")
+    if domains[mapping["domain_id"]]["scope_id"] != mapping["scope_id"] or concepts[mapping["concept_id"]]["domain_id"] != mapping["domain_id"] or context_by_id[mapping["context_id"]]["concept_id"] != mapping["concept_id"]: raise ValidationError("business directory hierarchy mismatch", "validation_error")
     if not mapping["steps"]: raise ValidationError("business mapping requires steps")
     step_ids=set(); derived_nodes={}; derived_edges={}
     for index, step in enumerate(mapping["steps"],1):

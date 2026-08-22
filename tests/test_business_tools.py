@@ -31,3 +31,46 @@ def test_business_mapping_validation_requires_source_reads_and_is_idempotent(tmp
     assert out['committed']
     assert handle(store,'business_mappings_batch_upsert',{'context':context,'mappings':[mapping],'idempotency_key':'mapping'})['idempotent_replay']
     assert handle(store,'business_coverage_record',{'context':context,'coverage':coverage})['status']=='recorded'
+
+
+def test_business_candidate_validation_rejects_non_candidate_source(tmp_path):
+    store=Store(str(tmp_path/'db.sqlite'));context,evidence,_,_,directory,_,_,_=payload()
+    handle(store,'code_facts_commit',{'context':context,'nodes':[],'evidence':[evidence]})
+    candidate={**directory['scopes'][0],'status':'accepted'}
+    with pytest.raises(ValidationError,match='ai_inferred candidates'):
+        handle(store,'business_candidates_validate',{'context':context,'candidates':[candidate]})
+
+
+def test_business_context_rejects_unknown_trigger_node(tmp_path):
+    store=Store(str(tmp_path/'db.sqlite'));context,evidence,node,_,directory,contexts,_,_=payload()
+    handle(store,'code_facts_commit',{'context':context,'nodes':[node],'evidence':[evidence]})
+    handle(store,'business_directory_batch_upsert',{'context':context,**directory})
+    contexts[0]['trigger_node_ids']=['missing-node']
+    with pytest.raises(ValidationError,match='trigger node not found'):
+        handle(store,'business_contexts_batch_upsert',{'context':context,'contexts':contexts})
+
+
+def test_business_mapping_rejects_mismatched_directory_hierarchy(tmp_path):
+    store=Store(str(tmp_path/'db.sqlite'));context,evidence,node,edge,directory,contexts,mapping,_=payload()
+    second_scope={**directory['scopes'][0],'scope_id':'s2'}
+    second_domain={**directory['domains'][0],'domain_id':'d2','scope_id':'s2'}
+    second_concept={**directory['concepts'][0],'concept_id':'p2','domain_id':'d2'}
+    second_context={**contexts[0],'context_id':'x2','concept_id':'p2'}
+    handle(store,'code_facts_commit',{'context':context,'nodes':[node],'evidence':[evidence]})
+    handle(store,'edge_batch_upsert',{'context':context,'edges':[edge]})
+    handle(store,'business_directory_batch_upsert',{'context':context,'scopes':[directory['scopes'][0],second_scope],'domains':[directory['domains'][0],second_domain],'concepts':[directory['concepts'][0],second_concept]})
+    handle(store,'business_contexts_batch_upsert',{'context':context,'contexts':[contexts[0],second_context]})
+    mapping['context_id']='x2'
+    with pytest.raises(ValidationError,match='directory hierarchy'):
+        handle(store,'business_mappings_validate',{'context':context,'mappings':[mapping]})
+
+
+def test_business_mapping_rejects_non_derived_top_level_indexes(tmp_path):
+    store=Store(str(tmp_path/'db.sqlite'));context,evidence,node,edge,directory,contexts,mapping,_=payload()
+    handle(store,'code_facts_commit',{'context':context,'nodes':[node],'evidence':[evidence]})
+    handle(store,'edge_batch_upsert',{'context':context,'edges':[edge]})
+    handle(store,'business_directory_batch_upsert',{'context':context,**directory})
+    handle(store,'business_contexts_batch_upsert',{'context':context,'contexts':contexts})
+    mapping['nodes']=[]
+    with pytest.raises(ValidationError,match='derived indexes'):
+        handle(store,'business_mappings_validate',{'context':context,'mappings':[mapping]})
