@@ -3,7 +3,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 class Store:
  def __init__(self,database):
-  Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON'); self.db.executescript((ROOT/'migrations/001_initial.sql').read_text(encoding='utf-8')); self.db.execute('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY,result_json TEXT NOT NULL)'); self.db.commit()
+  Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
+  for migration in sorted((ROOT/'migrations').glob('*.sql')): self.db.executescript(migration.read_text(encoding='utf-8'))
+  self.db.execute('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY,result_json TEXT NOT NULL)'); self.db.commit()
  def close(self): self.db.close()
  enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
  def dec(self,row):
@@ -12,14 +14,14 @@ class Store:
    if k.endswith('_json') and isinstance(v,str): d[k[:-5]]=json.loads(v); d.pop(k,None)
   return d
  def _insert(self,table,r,key):
-  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json'}
+  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json','preconditions':'preconditions_json','trigger':'trigger_json','state_changes':'state_changes_json','data_changes':'data_changes_json','side_effects':'side_effects_json','nodes':'nodes_json','edges':'edges_json','source_read_refs':'source_read_refs_json','trigger_node_ids':'trigger_node_ids_json','report':'report_json','depends_on':'depends_on_json','node_ids':'node_ids_json','edge_ids':'edge_ids_json'}
   r={aliases.get(k,k):v for k,v in r.items()}
   allowed={x[1] for x in self.db.execute(f'PRAGMA table_info({table})')}; r={k:v for k,v in r.items() if k in allowed}
   for k in list(r):
    if k.endswith('_json') and not isinstance(r[k],str): r[k]=self.enc(r[k])
-  cols=list(r); marks=','.join('?'*len(cols)); updates=','.join(f'{c}=excluded.{c}' for c in cols if c!=key)
+  keys=(key,) if isinstance(key,str) else tuple(key); cols=list(r); marks=','.join('?'*len(cols)); updates=','.join(f'{c}=excluded.{c}' for c in cols if c not in keys)
   colsql=','.join(cols)
-  self.db.execute(f'INSERT INTO {table} ({colsql}) VALUES ({marks}) ON CONFLICT({key}) DO UPDATE SET {updates}',[r[c] for c in cols]); return r[key]
+  self.db.execute(f"INSERT INTO {table} ({colsql}) VALUES ({marks}) ON CONFLICT({','.join(keys)}) DO UPDATE SET {updates}",[r[c] for c in cols]); return r[key] if isinstance(key,str) else tuple(r[item] for item in key)
  def atomic_facts(self,nodes,evidence):
   with self.db:
    for e in evidence:self._insert('evidence',e,'evidence_id')
@@ -30,6 +32,24 @@ class Store:
  def atomic_semantics(self,ss):
   with self.db:
    for s in ss:self._insert('node_semantic',s,'semantic_id')
+ def atomic_business_directory(self,directory):
+  with self.db:
+   for record in directory['scopes']:self._insert('business_scope',record,'scope_id')
+   for record in directory['domains']:self._insert('business_domain',record,'domain_id')
+   for record in directory['concepts']:self._insert('business_concept',record,'concept_id')
+ def atomic_business_contexts(self,contexts):
+  with self.db:
+   for record in contexts:self._insert('business_context',record,'context_id')
+ def atomic_business_mappings(self,mappings):
+  with self.db:
+   for mapping in mappings:
+    self._insert('biz_mapping',{key:value for key,value in mapping.items() if key!='steps'},'mapping_id')
+    self.db.execute('DELETE FROM biz_mapping_step WHERE mapping_id=?',(mapping['mapping_id'],))
+    for step in sorted(mapping['steps'],key=lambda item:item['order']):
+     self._insert('biz_mapping_step',{**step,'mapping_id':mapping['mapping_id'],'step_order':step['order']},('mapping_id','step_id'))
+ def record_business_coverage(self,coverage):
+  with self.db:self._insert('business_coverage',coverage,'coverage_id')
+  return coverage['coverage_id']
  def upsert(self,table,record):
   return self._insert(table,record,{'node':'node_id','edge':'edge_id','evidence':'evidence_id','node_semantic':'semantic_id'}[table])
  def rebuild_fts(self,repository_id,target_commit,include_statuses=None):
@@ -68,6 +88,23 @@ class Store:
   return [self.dec(r) for r in self.db.execute(q,a)]
  def evidence(self,c,ids):
   q=f"SELECT * FROM evidence WHERE repository_id=? AND source_revision=? AND evidence_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+ def evidence_ids(self,c):
+  return {row[0] for row in self.db.execute('SELECT evidence_id FROM evidence WHERE repository_id=? AND source_revision=?',(c['repository_id'],c['target_commit']))}
+ def edge_ids(self,c):
+  return {row[0] for row in self.db.execute('SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
+ def business_directory(self,c):
+  def rows(table):return [self.dec(row) for row in self.db.execute(f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
+  return {'scopes':rows('business_scope'),'domains':rows('business_domain'),'concepts':rows('business_concept')}
+ def business_contexts(self,c):
+  return [self.dec(row) for row in self.db.execute('SELECT * FROM business_context WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
+ def business_mappings(self,c,mapping_ids=None):
+  query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=?'; args=[c['repository_id'],c['target_commit']]
+  if mapping_ids:query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})";args+=mapping_ids
+  mappings=[self.dec(row) for row in self.db.execute(query,args)]
+  for mapping in mappings:
+   mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
+   for step in mapping['steps']:step['order']=step.pop('step_order')
+  return mappings
  def semantics(self,c,ids):
   q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
  def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}

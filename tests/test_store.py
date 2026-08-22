@@ -1,5 +1,24 @@
 import json
+import pytest
+import sqlite3
 from code_context_storage_mcp.store import Store
+
+
+def business_directory(context):
+    common = {"repository_id": context["repository_id"], "target_commit": context["target_commit"], "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev"]}
+    return {
+        "scopes": [{**common, "scope_id": "scope-1", "name": "Order", "summary": "Order scope"}],
+        "domains": [{**common, "domain_id": "domain-1", "scope_id": "scope-1", "name": "Order", "summary": "Order domain"}],
+        "concepts": [{**common, "concept_id": "concept-1", "domain_id": "domain-1", "name": "Close order", "normalized_name": "close_order", "summary": "Close order concept"}],
+    }
+
+
+def business_context(context):
+    return {"context_id": "context-1", "concept_id": "concept-1", "repository_id": context["repository_id"], "target_commit": context["target_commit"], "name": "Timeout", "summary": "Timeout context", "trigger_node_ids": ["node-1"], "evidence_refs": ["ev"], "status": "candidate", "source": "ai_inferred"}
+
+
+def business_mapping(context):
+    return {"mapping_id": "mapping-1", "biz_id": "biz-1", "scope_id": "scope-1", "domain_id": "domain-1", "concept_id": "concept-1", "context_id": "context-1", "repository_id": context["repository_id"], "target_commit": context["target_commit"], "document_type": "flow", "title": "Close order", "requirement": "Close unpaid order", "summary": "Close the order", "preconditions": [], "trigger": {}, "steps": [{"step_id": "step-1", "order": 1, "step_type": "trigger", "summary": "Consume timeout", "node_ids": ["node-1"], "edge_ids": ["edge-1"], "depends_on": [], "evidence_refs": ["ev"], "source_read_refs": ["investigation-1"]}], "state_changes": [], "data_changes": [], "side_effects": [], "nodes": [{"node_id": "node-1", "step_ids": ["step-1"]}], "edges": [{"edge_id": "edge-1", "step_ids": ["step-1"]}], "evidence_refs": ["ev"], "status": "candidate", "source": "ai_inferred", "confidence": 0.8, "confirmed_by": None, "created_at": "2026-08-22T10:00:00Z", "updated_at": "2026-08-22T10:00:00Z", "stale_reason": None}
 
 def test_graph_and_index(tmp_path):
     s=Store(str(tmp_path/"db.sqlite"))
@@ -16,3 +35,19 @@ def test_graph_and_index(tmp_path):
     assert result["semantic_source"]=="ai_inferred"
     assert s.traverse(["a"])[0]["edge_id"]=="e"
     s.close()
+
+
+def test_business_mapping_is_atomic_and_requires_saved_directory(tmp_path):
+    store = Store(str(tmp_path / "context.db"))
+    context = {"repository_id": "r", "target_commit": "c"}
+    with pytest.raises(sqlite3.IntegrityError):
+        store.atomic_business_mappings([business_mapping(context)])
+    store.atomic_business_directory(business_directory(context))
+    store.atomic_business_contexts([business_context(context)])
+    store.atomic_business_mappings([business_mapping(context)])
+    saved = store.business_mappings(context)
+    assert saved[0]["mapping_id"] == "mapping-1"
+    assert saved[0]["steps"][0]["step_id"] == "step-1"
+    assert store.edge_ids(context) == set()
+    assert store.evidence_ids(context) == set()
+    store.close()
