@@ -14,7 +14,7 @@ directly.
 | `edge_validate` | Validates edges and the kind-to-kind relation matrix without writing. |
 | `edge_batch_upsert` | Atomically validates and writes an edge batch. |
 | `node_semantic_validate` | Validates candidate AI-inferred semantics without writing. |
-| `node_semantic_batch_upsert` | Writes only `status=candidate` semantics from Code Mining. |
+| `node_semantic_batch_upsert` | Writes only `status=candidate` semantics from Code Mining and automatically rebuilds derived `semantic_fts` for the repository and commit. |
 | `graph_context_get` | Reads graph context for cross-module analysis. |
 | `node_batch_get` | Reads version-isolated nodes by IDs. |
 | `evidence_batch_get` | Reads immutable evidence metadata by IDs. |

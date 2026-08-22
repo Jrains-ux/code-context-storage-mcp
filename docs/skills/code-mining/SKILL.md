@@ -11,7 +11,7 @@ tools: Read, Write, Edit, Bash, Grep, Glob, Agent
 
 Use this skill after the current Bootstrap Skill run has generated the Global Manifest and valid `settings/node-rules.json`. Code Mining selects a module from the Global Manifest and materializes its own Module Manifest; it may not change the module boundary or move files between modules. A serial AI child agent then reads one complete file at a time and creates Nodes, Evidence, a decision ledger, edges, and candidate semantics.
 
-Do not use it to discover rules, directly access storage tables, accept/reject semantics, or build `semantic_fts`.
+Do not use it to discover rules, directly access storage tables, or accept/reject semantics. Code Mining submits `node_semantic(status=candidate)`; Storage MCP automatically derives `semantic_fts` after a successful semantic upsert. Code Mining must never write the derived index directly.
 
 ## Routing
 

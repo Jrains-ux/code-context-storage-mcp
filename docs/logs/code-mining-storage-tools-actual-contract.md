@@ -154,7 +154,7 @@ Node 的 `payload` 按 `kind` 校验，不能写入业务推断。Evidence 引�
 {"valid":true,"accepted_semantic_ids":["sem-close"],"errors":[]}
 ```
 
-`accepted`、`human_confirmed` 或其他 source 会被拒绝。此 tool 不更新 `semantic_fts`。
+`accepted`、`human_confirmed` 或其他 source 会被拒绝。`node_semantic_batch_upsert` 成功后由 Storage MCP 自动更新派生的 `semantic_fts`，Code Mining 不直接写入该表。
 
 ## 6. node_semantic_batch_upsert
 

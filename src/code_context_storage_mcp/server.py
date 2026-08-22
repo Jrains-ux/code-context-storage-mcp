@@ -10,6 +10,7 @@ def schema(name):
  elif name in ('node_semantic_validate','node_semantic_batch_upsert'): c['required']=['context','semantics']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'semantics':{'type':'array','items':{'type':'object'}},'idempotency_key':{'type':'string'}}
  elif name=='graph_context_get': c['required']=['repository_id','target_commit','start_node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'start_node_ids':{'type':'array'},'direction':{'enum':['out','in','both']},'depth':{'type':'integer'},'edge_types':{'type':'array'},'node_budget':{'type':'integer'},'edge_budget':{'type':'integer'},'include':{'type':'array'}}
  elif name=='node_batch_get': c['required']=['repository_id','target_commit','node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'node_ids':{'type':'array','items':{'type':'string'}},'file_path':{'type':'string'}}
+ elif name=='semantic_fts_rebuild': c['required']=['repository_id','target_commit']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'include_statuses':{'type':'array','items':{'enum':['candidate','accepted']}}}
  else: c['required']=['repository_id','target_commit','evidence_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'evidence_ids':{'type':'array','items':{'type':'string'}},'include_snippet':{'type':'boolean'}}
  return c
 def handle(s,name,a):
@@ -37,9 +38,12 @@ def handle(s,name,a):
   if name.endswith('upsert'):
    key=a.get('idempotency_key'); old=s.idem(key) if key else None
    if old:return {**old,'idempotent_replay':True}
-   s.atomic_semantics(a['semantics']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'idempotent_replay':False};
+   s.atomic_semantics(a['semantics']); fts=s.rebuild_fts(c['repository_id'],c['target_commit']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'fts':fts,'idempotent_replay':False};
    if key:s.save_idem(key,result)
   return result
+ if name=='semantic_fts_rebuild':
+  c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}
+  return s.rebuild_fts(c['repository_id'],c['target_commit'],a.get('include_statuses')) | c
  if name=='node_batch_get':
   c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; rows=s.nodes(c,a['node_ids'],a.get('file_path')); found={x['node_id'] for x in rows}; return {'nodes':rows,'missing_node_ids':[x for x in a['node_ids'] if x not in found],'target_commit':c['target_commit']}
  if name=='evidence_batch_get':

@@ -32,14 +32,28 @@ class Store:
    for s in ss:self._insert('node_semantic',s,'semantic_id')
  def upsert(self,table,record):
   return self._insert(table,record,{'node':'node_id','edge':'edge_id','evidence':'evidence_id','node_semantic':'semantic_id'}[table])
- def rebuild_fts(self,repository_id,target_commit):
-  self.db.execute('DELETE FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)); terms=set()
-  for r in self.db.execute("SELECT business_terms_json,node_id,semantic_id FROM node_semantic WHERE repository_id=? AND target_commit=? AND status IN ('accepted','candidate')",(repository_id,target_commit)):
-   for t in json.loads(r[0]):
-    k=t.get('normalized_term') or t.get('term'); terms.add(k); self.db.execute('INSERT OR REPLACE INTO semantic_fts VALUES (?,?,?,?,?,?,?)',(k,repository_id,t.get('concept_id'),self.enc([{'node_id':r[1],'semantic_id':r[2]}]),'accepted',None,target_commit))
-  self.db.commit(); return len(terms)
+ def rebuild_fts(self,repository_id,target_commit,include_statuses=None):
+  statuses=tuple(include_statuses or ('candidate','accepted'))
+  if not statuses: raise ValueError('include_statuses must not be empty')
+  placeholders=','.join('?'*len(statuses))
+  with self.db:
+   before=self.db.execute('SELECT COUNT(*) FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
+   self.db.execute('DELETE FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit))
+   terms=set(); indexed_semantics=set(); seen=set()
+   rows=self.db.execute(f"SELECT business_terms_json,node_id,semantic_id,status,semantic_source FROM node_semantic WHERE repository_id=? AND target_commit=? AND status IN ({placeholders})",(repository_id,target_commit,*statuses))
+   for r in rows:
+    indexed_semantics.add(r[2])
+    for t in json.loads(r[0]):
+     k=t.get('normalized_term') or t.get('term')
+     if not k: continue
+     key=(k,t.get('concept_id'),r[2])
+     if key in seen: continue
+     seen.add(key); terms.add(k)
+     self.db.execute('INSERT OR REPLACE INTO semantic_fts VALUES (?,?,?,?,?,?,?)',(k,repository_id,t.get('concept_id'),self.enc([{'node_id':r[1],'semantic_id':r[2],'semantic_status':r[3],'semantic_source':r[4]}]),r[3],None,target_commit))
+   after=self.db.execute('SELECT COUNT(*) FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
+  return {'indexed_semantics':len(indexed_semantics),'indexed_terms':len(terms),'removed_entries':max(0,before-after),'removed_stale_entries':max(0,before-after)}
  def search(self,repository_id,term,limit=20):
-  rows=self.db.execute("SELECT nodes_json FROM semantic_fts WHERE repository_id=? AND normalized_term LIKE ? LIMIT ?",(repository_id,'%'+term+'%',limit)); out=[]
+  rows=self.db.execute("SELECT nodes_json,target_commit FROM semantic_fts WHERE repository_id=? AND normalized_term LIKE ? LIMIT ?",(repository_id,'%'+term+'%',limit)); out=[]
   for r in rows: out.extend(json.loads(r[0]))
   return out[:limit]
  def traverse(self,node_ids,depth=1,direction='out',limit=100):

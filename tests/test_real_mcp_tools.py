@@ -21,7 +21,9 @@ def test_all_code_mining_tools_against_real_server(tmp_path):
     assert call('edge_batch_upsert',{'context':c,'edges':[edge],'idempotency_key':'edges-1'})['committed']
     sem={'semantic_id':'s1','node_id':'a','repository_id':'r','summary':'reads data','business_terms':[{'term':'data','normalized_term':'data','match_type':'exact','evidence_refs':['ev']}],'semantic_source':'ai_inferred','evidence_refs':['ev'],'status':'candidate','target_commit':'c'}
     assert call('node_semantic_validate',{'context':c,'semantics':[sem]})['valid']
-    assert call('node_semantic_batch_upsert',{'context':c,'semantics':[sem],'idempotency_key':'sem-1'})['committed']
+    semantic_out=call('node_semantic_batch_upsert',{'context':c,'semantics':[sem],'idempotency_key':'sem-1'})
+    assert semantic_out['committed'] and semantic_out['fts']['indexed_semantics']==1
+    assert call('semantic_fts_rebuild',{**c,'include_statuses':['candidate']})['indexed_semantics']==1
     graph=call('graph_context_get',{**c,'start_node_ids':['a'],'direction':'out','depth':1,'include':['node_semantics','evidence']})
     assert graph['nodes'] and graph['edges'] and graph['node_semantics'] and graph['evidence']
     proc.stdin.close(); proc.terminate(); proc.wait(timeout=5)

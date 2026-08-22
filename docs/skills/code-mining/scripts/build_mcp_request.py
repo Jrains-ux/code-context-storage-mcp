@@ -10,6 +10,7 @@ TOOLS={
  'graph_context_get':('repository_id','target_commit','start_node_ids'),
  'node_batch_get':('repository_id','target_commit','node_ids'),
  'evidence_batch_get':('repository_id','target_commit','evidence_ids'),
+ 'semantic_fts_rebuild':('repository_id','target_commit'),
 }
 def main():
  p=argparse.ArgumentParser(); p.add_argument('--tool',required=True,choices=sorted(TOOLS)); p.add_argument('--arguments',required=True,type=Path); p.add_argument('--output',required=True,type=Path); p.add_argument('--request-id',default='code-mining'); a=p.parse_args()

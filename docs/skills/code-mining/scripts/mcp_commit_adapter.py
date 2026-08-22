@@ -3,7 +3,7 @@
 import argparse,json,os,subprocess,sys
 from pathlib import Path
 def main():
- p=argparse.ArgumentParser();p.add_argument('--method',required=True,choices=['code_facts_validate','code_facts_commit','edge_validate','edge_batch_upsert','node_semantic_validate','node_semantic_batch_upsert','graph_context_get','node_batch_get','evidence_batch_get']);p.add_argument('--params',required=True,type=Path);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--method',required=True,choices=['code_facts_validate','code_facts_commit','edge_validate','edge_batch_upsert','node_semantic_validate','node_semantic_batch_upsert','graph_context_get','node_batch_get','evidence_batch_get','semantic_fts_rebuild']);p.add_argument('--params',required=True,type=Path);a=p.parse_args()
  command=os.environ.get('CODE_GRAPH_MCP_COMMAND')
  if not command: print('ERROR: CODE_GRAPH_MCP_COMMAND is required',file=sys.stderr);return 2
  params=json.loads(a.params.read_text(encoding='utf-8-sig'));request={'jsonrpc':'2.0','id':'code-mining','method':'tools/call','params':{'name':a.method,'arguments':params}}

@@ -11,7 +11,7 @@ def main():
  if not isinstance(parts,list) or not parts or not all(isinstance(x,str) and x for x in parts): print('ERROR: invalid MCP command array',file=sys.stderr); return 2
  request=json.loads(a.request.read_text(encoding='utf-8-sig'))
  if request.get('method')!='tools/call' or request.get('params',{}).get('name') not in {
-  'code_facts_validate','code_facts_commit','edge_validate','edge_batch_upsert','node_semantic_validate','node_semantic_batch_upsert','graph_context_get','node_batch_get','evidence_batch_get'}:
+  'code_facts_validate','code_facts_commit','edge_validate','edge_batch_upsert','node_semantic_validate','node_semantic_batch_upsert','graph_context_get','node_batch_get','evidence_batch_get','semantic_fts_rebuild'}:
   print('ERROR: request is not a supported tools/call request',file=sys.stderr); return 2
  r=subprocess.run(parts,input=json.dumps(request)+'\n',text=True,capture_output=True,encoding='utf-8')
  if r.returncode: print(r.stderr,file=sys.stderr); return r.returncode
