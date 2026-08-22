@@ -11,6 +11,11 @@ def schema(name):
  elif name=='graph_context_get': c['required']=['repository_id','target_commit','start_node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'start_node_ids':{'type':'array'},'direction':{'enum':['out','in','both']},'depth':{'type':'integer'},'edge_types':{'type':'array'},'node_budget':{'type':'integer'},'edge_budget':{'type':'integer'},'include':{'type':'array'}}
  elif name=='node_batch_get': c['required']=['repository_id','target_commit','node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'node_ids':{'type':'array','items':{'type':'string'}},'file_path':{'type':'string'}}
  elif name=='semantic_fts_rebuild': c['required']=['repository_id','target_commit']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'include_statuses':{'type':'array','items':{'enum':['candidate','accepted']}}}
+ elif name=='business_candidates_validate': c['required']=['context','candidates']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'candidates':{'type':'array','items':{'type':'object'}}}
+ elif name=='business_directory_batch_upsert': c['required']=['context','scopes','domains','concepts']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'scopes':{'type':'array'},'domains':{'type':'array'},'concepts':{'type':'array'},'idempotency_key':{'type':'string'}}
+ elif name=='business_contexts_batch_upsert': c['required']=['context','contexts']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'contexts':{'type':'array'},'idempotency_key':{'type':'string'}}
+ elif name in ('business_mappings_validate','business_mappings_batch_upsert'): c['required']=['context','mappings']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'mappings':{'type':'array'},'idempotency_key':{'type':'string'}}
+ elif name=='business_coverage_record': c['required']=['context','coverage']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'coverage':{'type':'object'},'idempotency_key':{'type':'string'}}
  else: c['required']=['repository_id','target_commit','evidence_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'evidence_ids':{'type':'array','items':{'type':'string'}},'include_snippet':{'type':'boolean'}}
  return c
 def handle(s,name,a):
@@ -40,6 +45,39 @@ def handle(s,name,a):
    if old:return {**old,'idempotent_replay':True}
    s.atomic_semantics(a['semantics']); fts=s.rebuild_fts(c['repository_id'],c['target_commit']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'fts':fts,'idempotent_replay':False};
    if key:s.save_idem(key,result)
+  return result
+ if name=='business_candidates_validate':
+  c=a['context'];context(c); evidence_ids=s.evidence_ids(c)
+  for candidate in a['candidates']:
+   if candidate.get('repository_id')!=c['repository_id'] or candidate.get('target_commit')!=c['target_commit']: raise ValidationError('candidate version context mismatch','version_mismatch')
+   if not set(candidate.get('evidence_refs',[])) <= evidence_ids: raise ValidationError('candidate evidence_refs must exist','not_found')
+  return {'valid':True,'candidate_count':len(a['candidates']),'unresolved':[]}
+ if name=='business_directory_batch_upsert':
+  c=a['context'];context(c); directory={key:a[key] for key in ('scopes','domains','concepts')};validate_business_directory(directory,c,s.evidence_ids(c)); key=a.get('idempotency_key');old=s.idem(key) if key else None
+  if old:return {**old,'idempotent_replay':True}
+  s.atomic_business_directory(directory);result={'committed':True,'scope_ids':[x['scope_id'] for x in directory['scopes']],'domain_ids':[x['domain_id'] for x in directory['domains']],'concept_ids':[x['concept_id'] for x in directory['concepts']],'idempotent_replay':False}
+  if key:s.save_idem(key,result)
+  return result
+ if name=='business_contexts_batch_upsert':
+  c=a['context'];context(c);directory=s.business_directory(c);concept_ids={x['concept_id'] for x in directory['concepts']};validate_business_contexts(a['contexts'],c,concept_ids,s.evidence_ids(c));key=a.get('idempotency_key');old=s.idem(key) if key else None
+  if old:return {**old,'idempotent_replay':True}
+  s.atomic_business_contexts(a['contexts']);result={'committed':True,'context_ids':[x['context_id'] for x in a['contexts']],'idempotent_replay':False}
+  if key:s.save_idem(key,result)
+  return result
+ if name in ('business_mappings_validate','business_mappings_batch_upsert'):
+  c=a['context'];context(c);directory=s.business_directory(c);directory_ids={key:{item[key[:-1]+'_id'] for item in directory[key]} for key in ('scopes','domains','concepts')};context_ids={item['context_id'] for item in s.business_contexts(c)};node_ids={item['node_id'] for item in s.nodes(c)};edge_ids=s.edge_ids(c);evidence_ids=s.evidence_ids(c)
+  for mapping in a['mappings']:validate_business_mapping(mapping,c,directory_ids,context_ids,node_ids,edge_ids,evidence_ids)
+  if name=='business_mappings_validate':return {'valid':True,'mapping_ids':[x['mapping_id'] for x in a['mappings']],'errors':[]}
+  key=a.get('idempotency_key');old=s.idem(key) if key else None
+  if old:return {**old,'idempotent_replay':True}
+  s.atomic_business_mappings(a['mappings']);result={'committed':True,'mapping_ids':[x['mapping_id'] for x in a['mappings']],'idempotent_replay':False}
+  if key:s.save_idem(key,result)
+  return result
+ if name=='business_coverage_record':
+  c=a['context'];context(c);validate_business_coverage(a['coverage'],c);key=a.get('idempotency_key');old=s.idem(key) if key else None
+  if old:return {**old,'idempotent_replay':True}
+  s.record_business_coverage(a['coverage']);result={'coverage_id':a['coverage']['coverage_id'],'status':'recorded','idempotent_replay':False}
+  if key:s.save_idem(key,result)
   return result
  if name=='semantic_fts_rebuild':
   c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}

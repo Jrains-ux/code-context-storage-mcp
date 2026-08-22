@@ -10,7 +10,7 @@ def facts():
  return c,e,n
 
 def test_tools_are_narrow_and_schematized():
- assert len(TOOLS)==10
+ assert len(TOOLS)==16
  assert all(schema(x)['type']=='object' and schema(x)['required'] for x in TOOLS)
 
 def test_commit_is_atomic_and_idempotent(tmp_path):

@@ -1,5 +1,5 @@
 import hashlib, json
-from .contracts import NODE_KINDS, PAYLOAD_REQUIRED, EDGE_MATRIX
+from .contracts import NODE_KINDS, PAYLOAD_REQUIRED, EDGE_MATRIX, BUSINESS_DOCUMENT_TYPES, BUSINESS_CANDIDATE_STATUS, BUSINESS_AI_SOURCE
 
 class ValidationError(ValueError):
     def __init__(self, message, code="validation_error", details=None, retryable=False):
@@ -61,3 +61,49 @@ def validate_semantic(s, ctx, node_ids):
     for term in s["business_terms"]:
         if not isinstance(term, dict) or any(not term.get(k) for k in ("term","normalized_term","match_type","evidence_refs")):
             raise ValidationError("business_terms entries require term, normalized_term, match_type and evidence_refs")
+
+def _business_record(record, ctx, evidence_ids, required):
+    missing=[key for key in required if key not in record or record[key] is None]
+    if missing: raise ValidationError("missing business fields: "+", ".join(missing))
+    if record.get("repository_id") != ctx["repository_id"] or record.get("target_commit") != ctx["target_commit"]: raise ValidationError("business version context mismatch", "version_mismatch")
+    if record.get("status") != BUSINESS_CANDIDATE_STATUS or record.get("source") != BUSINESS_AI_SOURCE: raise ValidationError("business records must be ai_inferred candidates")
+    if not set(record.get("evidence_refs",[])) <= evidence_ids: raise ValidationError("business evidence_refs must exist", "not_found")
+
+def validate_business_directory(directory, ctx, evidence_ids):
+    for key, identifier, required in (("scopes","scope_id",("scope_id","name","summary","evidence_refs","status","source")),("domains","domain_id",("domain_id","scope_id","name","summary","evidence_refs","status","source")),("concepts","concept_id",("concept_id","domain_id","name","normalized_name","summary","evidence_refs","status","source"))):
+        if not isinstance(directory.get(key),list): raise ValidationError(f"{key} must be an array")
+        for record in directory[key]: _business_record(record,ctx,evidence_ids,required)
+    scope_ids={record["scope_id"] for record in directory["scopes"]}
+    if any(record["scope_id"] not in scope_ids for record in directory["domains"]): raise ValidationError("domain scope not found")
+    domain_ids={record["domain_id"] for record in directory["domains"]}
+    if any(record["domain_id"] not in domain_ids for record in directory["concepts"]): raise ValidationError("concept domain not found")
+
+def validate_business_contexts(contexts, ctx, concept_ids, evidence_ids):
+    for record in contexts:
+        _business_record(record,ctx,evidence_ids,("context_id","concept_id","name","summary","trigger_node_ids","evidence_refs","status","source"))
+        if record["concept_id"] not in concept_ids: raise ValidationError("context concept not found", "not_found")
+
+def validate_business_mapping(mapping, ctx, directory_ids, context_ids, node_ids, edge_ids, evidence_ids):
+    required=("mapping_id","biz_id","scope_id","domain_id","concept_id","context_id","document_type","title","requirement","summary","preconditions","trigger","steps","state_changes","data_changes","side_effects","nodes","edges","evidence_refs","status","source","created_at","updated_at")
+    _business_record(mapping,ctx,evidence_ids,required)
+    if mapping["document_type"] not in BUSINESS_DOCUMENT_TYPES: raise ValidationError("invalid business document_type")
+    if mapping["scope_id"] not in directory_ids["scopes"] or mapping["domain_id"] not in directory_ids["domains"] or mapping["concept_id"] not in directory_ids["concepts"] or mapping["context_id"] not in context_ids: raise ValidationError("business directory reference not found", "not_found")
+    if not mapping["steps"]: raise ValidationError("business mapping requires steps")
+    step_ids=set(); derived_nodes={}; derived_edges={}
+    for index, step in enumerate(mapping["steps"],1):
+        if not step.get("step_id") or step["step_id"] in step_ids or step.get("order")!=index: raise ValidationError("invalid business mapping step order")
+        step_ids.add(step["step_id"])
+        if not step.get("node_ids") or not step.get("evidence_refs") or not step.get("source_read_refs"): raise ValidationError("business mapping step requires node_ids, evidence_refs and source_read_refs")
+        if not set(step["node_ids"]) <= node_ids or not set(step.get("edge_ids",[])) <= edge_ids or not set(step["evidence_refs"]) <= evidence_ids: raise ValidationError("business mapping step references not found", "not_found")
+        if not set(step.get("depends_on",[])) <= step_ids: raise ValidationError("business mapping step dependency not found")
+        for node_id in step["node_ids"]: derived_nodes.setdefault(node_id,set()).add(step["step_id"])
+        for edge_id in step.get("edge_ids",[]): derived_edges.setdefault(edge_id,set()).add(step["step_id"])
+    actual_nodes={item.get("node_id"):set(item.get("step_ids",[])) for item in mapping["nodes"]}; actual_edges={item.get("edge_id"):set(item.get("step_ids",[])) for item in mapping["edges"]}
+    if actual_nodes != derived_nodes or actual_edges != derived_edges: raise ValidationError("business mapping derived indexes do not match steps")
+    if mapping.get("status")=="stale" and not mapping.get("stale_reason"): raise ValidationError("stale_reason required when mapping is stale")
+
+def validate_business_coverage(coverage,ctx):
+    required=("coverage_id","run_id","repository_id","target_commit","report","status","recorded_at")
+    missing=[key for key in required if key not in coverage or coverage[key] is None]
+    if missing: raise ValidationError("missing business coverage fields: "+", ".join(missing))
+    if coverage["repository_id"] != ctx["repository_id"] or coverage["target_commit"] != ctx["target_commit"]: raise ValidationError("business coverage version context mismatch", "version_mismatch")

@@ -19,8 +19,17 @@ EDGE_MATRIX = {
     ("Data", "State"): {"typed_as"},
     ("State", "State"): {"contains"},
 }
-TOOLS = [
+CODE_FACT_TOOLS = [
     "code_facts_validate", "code_facts_commit", "edge_validate", "edge_batch_upsert",
     "node_semantic_validate", "node_semantic_batch_upsert", "graph_context_get",
     "node_batch_get", "evidence_batch_get", "semantic_fts_rebuild",
 ]
+BUSINESS_TOOLS = [
+    "business_candidates_validate", "business_directory_batch_upsert",
+    "business_contexts_batch_upsert", "business_mappings_validate",
+    "business_mappings_batch_upsert", "business_coverage_record",
+]
+BUSINESS_DOCUMENT_TYPES = {"flow", "capability", "rule", "integration"}
+BUSINESS_CANDIDATE_STATUS = "candidate"
+BUSINESS_AI_SOURCE = "ai_inferred"
+TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS
