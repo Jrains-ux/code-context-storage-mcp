@@ -1,6 +1,6 @@
 import json
 from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS
-from code_context_storage_mcp.server import handle, schema
+from code_context_storage_mcp.server import handle
 from code_context_storage_mcp.store import Store
 from code_context_storage_mcp.contracts import TOOLS
 
@@ -24,7 +24,7 @@ def test_tool_catalog_preserves_all_mining_tools():
 
 def test_tools_are_narrow_and_schematized():
  assert len(TOOLS)==16
- assert all(schema(x)['type']=='object' and schema(x)['required'] for x in TOOLS)
+ assert all(TOOL_DEFINITIONS[x]['inputSchema']['type']=='object' and TOOL_DEFINITIONS[x]['inputSchema']['required'] for x in TOOLS)
 
 
 def test_business_tool_contract_is_registered():
@@ -36,7 +36,7 @@ def test_business_tool_contract_is_registered():
  read_support = {'graph_context_get', 'node_batch_get', 'evidence_batch_get'}
  assert expected <= set(TOOLS)
  assert read_support <= set(TOOLS)
- assert all(schema(name)['type'] == 'object' for name in expected | read_support)
+ assert all(TOOL_DEFINITIONS[name]['inputSchema']['type'] == 'object' for name in expected | read_support)
 
 def test_commit_is_atomic_and_idempotent(tmp_path):
  s=Store(str(tmp_path/'db')); c,e,n=facts()

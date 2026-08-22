@@ -1,0 +1,50 @@
+from .contracts import TOOLS
+
+
+def _context_properties():
+    return {"context": {"type": "object", "required": ["repository_id", "target_commit"]}}
+
+
+def _definition(name, required, properties):
+    return {"name": name, "description": name.replace("_", " "), "inputSchema": {"type": "object", "required": required, "properties": properties}}
+
+
+TOOL_DEFINITIONS = {}
+for _name in TOOLS:
+    if _name in {"code_facts_validate", "code_facts_commit"}:
+        _props = _context_properties() | {"nodes": {"type": "array", "items": {"type": "object"}}, "evidence": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
+        _required = ["context"]
+    elif _name in {"edge_validate", "edge_batch_upsert"}:
+        _props = _context_properties() | {"edges": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "edges"]
+    elif _name in {"node_semantic_validate", "node_semantic_batch_upsert"}:
+        _props = _context_properties() | {"semantics": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "semantics"]
+    elif _name == "graph_context_get":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "start_node_ids": {"type": "array"}, "direction": {"enum": ["out", "in", "both"]}, "depth": {"type": "integer"}, "edge_types": {"type": "array"}, "node_budget": {"type": "integer"}, "edge_budget": {"type": "integer"}, "include": {"type": "array"}}
+        _required = ["repository_id", "target_commit", "start_node_ids"]
+    elif _name == "node_batch_get":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "file_path": {"type": "string"}}
+        _required = ["repository_id", "target_commit", "node_ids"]
+    elif _name == "semantic_fts_rebuild":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}}
+        _required = ["repository_id", "target_commit"]
+    elif _name == "business_candidates_validate":
+        _props = _context_properties() | {"candidates": {"type": "array", "items": {"type": "object"}}}
+        _required = ["context", "candidates"]
+    elif _name == "business_directory_batch_upsert":
+        _props = _context_properties() | {"scopes": {"type": "array"}, "domains": {"type": "array"}, "concepts": {"type": "array"}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "scopes", "domains", "concepts"]
+    elif _name == "business_contexts_batch_upsert":
+        _props = _context_properties() | {"contexts": {"type": "array"}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "contexts"]
+    elif _name in {"business_mappings_validate", "business_mappings_batch_upsert"}:
+        _props = _context_properties() | {"mappings": {"type": "array"}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "mappings"]
+    elif _name == "business_coverage_record":
+        _props = _context_properties() | {"coverage": {"type": "object"}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "coverage"]
+    else:
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}}
+        _required = ["repository_id", "target_commit", "evidence_ids"]
+    TOOL_DEFINITIONS[_name] = _definition(_name, _required, _props)

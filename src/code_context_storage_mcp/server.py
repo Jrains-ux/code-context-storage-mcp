@@ -1,23 +1,8 @@
 import argparse,json,sys
 from .store import Store
 from .contracts import TOOLS
+from .tool_definitions import TOOL_DEFINITIONS
 from .validators import *
-DESC={n:n.replace('_',' ') for n in TOOLS}
-def schema(name):
- c={'type':'object','required':[],'properties':{}}
- if name in ('code_facts_validate','code_facts_commit'): c['required']=['context']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'nodes':{'type':'array','items':{'type':'object'}},'evidence':{'type':'array','items':{'type':'object'}},'idempotency_key':{'type':'string'}}
- elif name in ('edge_validate','edge_batch_upsert'): c['required']=['context','edges']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'edges':{'type':'array','items':{'type':'object'}},'idempotency_key':{'type':'string'}}
- elif name in ('node_semantic_validate','node_semantic_batch_upsert'): c['required']=['context','semantics']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'semantics':{'type':'array','items':{'type':'object'}},'idempotency_key':{'type':'string'}}
- elif name=='graph_context_get': c['required']=['repository_id','target_commit','start_node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'start_node_ids':{'type':'array'},'direction':{'enum':['out','in','both']},'depth':{'type':'integer'},'edge_types':{'type':'array'},'node_budget':{'type':'integer'},'edge_budget':{'type':'integer'},'include':{'type':'array'}}
- elif name=='node_batch_get': c['required']=['repository_id','target_commit','node_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'node_ids':{'type':'array','items':{'type':'string'}},'file_path':{'type':'string'}}
- elif name=='semantic_fts_rebuild': c['required']=['repository_id','target_commit']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'include_statuses':{'type':'array','items':{'enum':['candidate','accepted']}}}
- elif name=='business_candidates_validate': c['required']=['context','candidates']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'candidates':{'type':'array','items':{'type':'object'}}}
- elif name=='business_directory_batch_upsert': c['required']=['context','scopes','domains','concepts']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'scopes':{'type':'array'},'domains':{'type':'array'},'concepts':{'type':'array'},'idempotency_key':{'type':'string'}}
- elif name=='business_contexts_batch_upsert': c['required']=['context','contexts']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'contexts':{'type':'array'},'idempotency_key':{'type':'string'}}
- elif name in ('business_mappings_validate','business_mappings_batch_upsert'): c['required']=['context','mappings']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'mappings':{'type':'array'},'idempotency_key':{'type':'string'}}
- elif name=='business_coverage_record': c['required']=['context','coverage']; c['properties']={'context':{'type':'object','required':['repository_id','target_commit']},'coverage':{'type':'object'},'idempotency_key':{'type':'string'}}
- else: c['required']=['repository_id','target_commit','evidence_ids']; c['properties']={'repository_id':{'type':'string'},'target_commit':{'type':'string'},'evidence_ids':{'type':'array','items':{'type':'string'}},'include_snippet':{'type':'boolean'}}
- return c
 def handle(s,name,a):
  if name not in TOOLS: raise ValidationError('unknown tool','unknown_tool')
  if name in ('code_facts_validate','code_facts_commit'):
@@ -95,7 +80,7 @@ def main(argv=None):
    try:
     req=json.loads(line);rid=req.get('id');m=req.get('method')
     if m=='initialize':r={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'code-context-storage-mcp','version':'0.2.0'}}
-    elif m=='tools/list':r={'tools':[{'name':n,'description':DESC[n],'inputSchema':schema(n)} for n in TOOLS]}
+    elif m=='tools/list':r={'tools':list(TOOL_DEFINITIONS.values())}
     elif m=='tools/call':
      pms=req.get('params',{}); out=handle(s,pms.get('name'),pms.get('arguments',{}));r={'content':[{'type':'text','text':json.dumps(out,ensure_ascii=False)}]}
     else:raise ValidationError('method not found','method_not_found')
