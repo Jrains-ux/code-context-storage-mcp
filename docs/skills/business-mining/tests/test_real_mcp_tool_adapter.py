@@ -87,3 +87,41 @@ def test_business_mining_adapter_completes_the_nine_tool_flow(tmp_path):
     assert json.loads(call("business_mappings_validate", {"context": context, "mappings": [mapping]}))["valid"]
     assert json.loads(call("business_mappings_batch_upsert", {"context": context, "mappings": [mapping], "idempotency_key": "mapping"}))["committed"]
     assert json.loads(call("business_coverage_record", {"context": context, "coverage": coverage, "idempotency_key": "coverage"}))["status"] == "recorded"
+
+
+def test_business_mining_adapter_rejects_missing_contract_parameter(tmp_path):
+    request = tmp_path / "invalid.request.json"
+    request.write_text(
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "business_directory_batch_upsert",
+                    "arguments": {
+                        "context": {"repository_id": "r", "target_commit": "c"},
+                        "scopes": [],
+                        "domains": [],
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    environment = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT / "src"),
+        "BUSINESS_MINING_MCP_COMMAND": json.dumps(
+            [sys.executable, "-m", "code_context_storage_mcp.server", "--database", str(tmp_path / "business.db")]
+        ),
+    }
+    completed = subprocess.run(
+        [sys.executable, str(ADAPTER), "--request", str(request)],
+        env=environment,
+        text=True,
+        capture_output=True,
+        encoding="utf-8",
+    )
+    assert completed.returncode == 2
+    assert "missing required parameters: concepts" in completed.stderr

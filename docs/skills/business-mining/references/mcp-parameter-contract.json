@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "command_environment": "BUSINESS_MINING_MCP_COMMAND",
+  "tools": {
+    "graph_context_get": {
+      "required_paths": ["repository_id", "target_commit", "start_node_ids"],
+      "optional_fields": ["direction", "depth", "edge_types", "node_budget", "edge_budget", "include"],
+      "result_fields": ["nodes", "edges", "truncated", "target_commit"]
+    },
+    "node_batch_get": {
+      "required_paths": ["repository_id", "target_commit", "node_ids"],
+      "optional_fields": ["file_path"],
+      "result_fields": ["nodes", "missing_node_ids", "target_commit"]
+    },
+    "evidence_batch_get": {
+      "required_paths": ["repository_id", "target_commit", "evidence_ids"],
+      "optional_fields": ["include_snippet"],
+      "result_fields": ["evidence", "missing_evidence_ids", "target_commit"]
+    },
+    "business_candidates_validate": {
+      "required_paths": ["context.repository_id", "context.target_commit", "candidates"],
+      "optional_fields": [],
+      "result_fields": ["valid", "candidate_count", "unresolved"]
+    },
+    "business_directory_batch_upsert": {
+      "required_paths": ["context.repository_id", "context.target_commit", "scopes", "domains", "concepts"],
+      "optional_fields": ["idempotency_key"],
+      "result_fields": ["committed", "scope_ids", "domain_ids", "concept_ids", "idempotent_replay"]
+    },
+    "business_contexts_batch_upsert": {
+      "required_paths": ["context.repository_id", "context.target_commit", "contexts"],
+      "optional_fields": ["idempotency_key"],
+      "result_fields": ["committed", "context_ids", "idempotent_replay"]
+    },
+    "business_mappings_validate": {
+      "required_paths": ["context.repository_id", "context.target_commit", "mappings"],
+      "optional_fields": [],
+      "result_fields": ["valid", "mapping_ids", "errors"]
+    },
+    "business_mappings_batch_upsert": {
+      "required_paths": ["context.repository_id", "context.target_commit", "mappings"],
+      "optional_fields": ["idempotency_key"],
+      "result_fields": ["committed", "mapping_ids", "idempotent_replay"]
+    },
+    "business_coverage_record": {
+      "required_paths": ["context.repository_id", "context.target_commit", "coverage"],
+      "optional_fields": ["idempotency_key"],
+      "result_fields": ["coverage_id", "status", "idempotent_replay"]
+    }
+  }
+}

@@ -8,6 +8,12 @@ permits only the nine tools in this document, rejects malformed JSON-RPC respons
 and writes the MCP `result` to the requested output file. Missing configuration is a
 retryable runtime failure, not permission to access SQLite directly.
 
+`mcp-parameter-contract.json` is the Skill-owned parameter marker. It defines the
+allowed tool names, required request paths, optional top-level fields, and expected
+result fields. The adapter rejects a missing required request path before launching
+the MCP process. The Storage MCP remains the authority for nested record schemas,
+cross-record references, version scope, and business invariants.
+
 | Tool | Input | Output | Server flow |
 |---|---|---|---|
 | `graph_context_get` | repository, commit, seeds, budgets, include flags | Node/Edge/Semantic/Evidence context | validate scope -> deterministic graph read |
