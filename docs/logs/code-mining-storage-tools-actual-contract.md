@@ -251,3 +251,6 @@ python -m pytest -q
 2aea161 fix: include semantic and evidence graph context
 baf7bdc feat: implement code mining storage MCP tools
 ```
+# Layered-refactor compatibility baseline
+
+The Storage MCP public surface is the Tool name plus its `inputSchema` and the JSON object encoded in the successful MCP text content. Internal Python module locations are not public. The refactor must preserve all listed Mining Tools and their request fields.

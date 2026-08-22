@@ -1,4 +1,5 @@
 import json
+from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS
 from code_context_storage_mcp.server import handle, schema
 from code_context_storage_mcp.store import Store
 from code_context_storage_mcp.contracts import TOOLS
@@ -8,6 +9,18 @@ def facts():
  e={'evidence_id':'ev','repository_id':'r','evidence_type':'ast','source_revision':'c','extractor':'parser'}
  n={'node_id':'n','repository_id':'r','kind':'Behavior','sub_kind':'method','name':'m','qualified_name':'C#m','signature':'void m()','file_path':'C.java','start_line':1,'end_line':2,'language':'java','payload':{'declaring_type':'C','parameter_types':[],'return_type':'void'},'evidence_refs':['ev'],'target_commit':'c'}
  return c,e,n
+
+
+def test_tool_catalog_preserves_all_mining_tools():
+ assert set(TOOL_DEFINITIONS) == {
+  'code_facts_validate', 'code_facts_commit', 'edge_validate',
+  'edge_batch_upsert', 'node_semantic_validate',
+  'node_semantic_batch_upsert', 'semantic_fts_rebuild',
+  'node_batch_get', 'evidence_batch_get', 'graph_context_get',
+  'business_candidates_validate', 'business_directory_batch_upsert',
+  'business_contexts_batch_upsert', 'business_mappings_validate',
+  'business_mappings_batch_upsert', 'business_coverage_record',
+ }
 
 def test_tools_are_narrow_and_schematized():
  assert len(TOOLS)==16
