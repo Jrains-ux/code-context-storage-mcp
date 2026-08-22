@@ -34,6 +34,10 @@ This skill has one operation: mine one module. Read [function/mine-module.md](fu
 - [scripts/initialize_module_manifest.py](scripts/initialize_module_manifest.py)
 - [scripts/apply_ai_analysis_result.py](scripts/apply_ai_analysis_result.py)
 
+## Output Location
+
+Write artifacts only under `<repository_path>/docs/code-context/<repository_id>/<target_commit>/code-mining/`. Read Bootstrap handoff artifacts only from the sibling `bootstrap/` directory. Business Mining consumes Module/Task Manifests, decision ledgers, analysis results, process logs, failure records, and coverage reports from this directory read-only. See [Skill Output Contract](../../skill-output-contract.md).
+
 ## Gotchas
 
 - Completion is a hard gate: when a review finds any blocking gap, repeat review -> fix -> regression until every blocking gap is resolved. Do not report the Skill as complete after a partial repair.

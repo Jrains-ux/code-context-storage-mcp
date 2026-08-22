@@ -8,7 +8,8 @@ Collect these inputs before changing files:
 | --- | --- | --- |
 | `repository_path` | yes | Existing local Git repository. |
 | `source_ref` | yes | Branch, tag, or commit resolvable by Git. |
-| `output_dir` | yes | Empty run directory or an explicitly resumable run directory. |
+| `output_dir` | no | Compatibility alias; if supplied it must equal `<repository_path>/docs/code-context/<repository_id>/<target_commit>/bootstrap`. |
+| `repository_id` | yes | Stable identifier used in the canonical docs output path. |
 | `include_paths` | no | Relative paths to include; default is supported source files in the repository. |
 | `exclude_paths` | no | Relative paths to exclude. |
 | `languages` / `parser_config` | no | Supported language and parser configuration. |
@@ -26,7 +27,7 @@ Stop before dispatch if any precondition fails.
 
 ## Procedure
 
-1. Create the run directory and resolve `source_ref` to `target_commit`.
+1. Resolve `source_ref` to `target_commit` and create `<repository_path>/docs/code-context/<repository_id>/<target_commit>/bootstrap/`.
    - Record the repository root, selected ref, target commit, include/exclude rules, language configuration, and creation time.
    - Verification: `target_commit` is a full Git commit SHA.
 
@@ -41,7 +42,7 @@ Stop before dispatch if any precondition fails.
    - Verification: run:
 
    ```powershell
-   python scripts/validate_manifests.py --run-directory <output_dir>
+   python scripts/validate_manifests.py --run-directory <repository_path>/docs/code-context/<repository_id>/<target_commit>/bootstrap
    ```
 
 4. Hand off the total manifest to Code Mining.
@@ -58,10 +59,13 @@ Stop before dispatch if any precondition fails.
 
 | Artifact | Location | Owner |
 | --- | --- | --- |
-| Global run manifest | `<output_dir>/global-manifest.json` | Bootstrap |
-| Module manifest | `<output_dir>/modules/<module_id>/manifest.json` | Code Mining materializes and updates for its selected module |
-| Mining artifacts | `<output_dir>/artifacts/<module_id>/` | Assigned Mining subagent |
-| Coverage report | `<output_dir>/coverage-report.json` and `.md` | Bootstrap |
+| Global run manifest | `<docs-root>/bootstrap/global-manifest.json` | Bootstrap |
+| Node rules | `<docs-root>/bootstrap/settings/node-rules.json` | Bootstrap `setting_up` |
+| Module manifest | `<docs-root>/code-mining/modules/<module_id>/manifest.json` | Code Mining materializes and updates for its selected module |
+| Mining artifacts | `<docs-root>/code-mining/artifacts/<module_id>/` | Code Mining |
+| Coverage report | `<docs-root>/bootstrap/coverage-report.json` and `.md` | Bootstrap |
+
+`<docs-root>` is `<repository_path>/docs/code-context/<repository_id>/<target_commit>`. See [Skill Output Contract](../../../skill-output-contract.md).
 
 ## Failure Handling
 

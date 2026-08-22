@@ -8,7 +8,7 @@ Discover AI-executable Node Definition Rules that Code Mining child agents will 
 
 | Input | Required | Rule |
 | --- | --- | --- |
-| `run_directory` | yes | Existing Bootstrap run directory containing a valid `global-manifest.json`. |
+| `run_directory` | yes | `<repository_path>/docs/code-context/<repository_id>/<target_commit>/bootstrap/`, containing a valid `global-manifest.json`. |
 | `settings_mode` | no | `new` by default; `update` preserves confirmed rules unless a replacement is evidenced. |
 | `sample_limit_per_pattern` | no | Positive integer; default `3`. It limits representative samples, not later Code Mining coverage. |
 
@@ -68,6 +68,8 @@ Stop if the Manifest validator fails. Do not discover rules from an incomplete o
 | Confirmed Node Definition Rules | `<run_directory>/settings/node-rules.json` | Code Mining file-analysis child agent |
 | Candidate rules | `<run_directory>/settings/node-rules-candidates.json` | Future `setting_up` update run / reviewer |
 | Discovery report | `<run_directory>/settings/setting-up-report.md` | Human reviewer |
+
+The Bootstrap subtree is fixed below `<repository_path>/docs/code-context/<repository_id>/<target_commit>/`. See [Skill Output Contract](../../../skill-output-contract.md).
 
 Code Mining assigns every pending file to one serial AI child agent. The agent must read the complete immutable file, apply every enabled confirmed rule for its language, and produce a decision ledger. Each identified source candidate is exactly one of `node_created`, `not_a_node`, `deduplicated`, or `unresolved`; unresolved items require evidence and a reason.
 
