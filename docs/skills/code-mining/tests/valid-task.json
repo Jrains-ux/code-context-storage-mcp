@@ -1,0 +1,1 @@
+{"task_id":"order-0001","module_id":"order","status":"completed","files":[{"path":"src/A.java","language":"java","status":"completed","attempt_count":1,"max_attempts":5,"code_status":"completed","edge_status":"completed","semantic_status":"candidate_created","failure_reason":null}]}

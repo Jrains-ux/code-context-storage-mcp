@@ -1,0 +1,1 @@
+[{"semantic_id":"semantic:a","node_id":"node:a","summary":"Example behavior.","business_terms":[{"term":"example","normalized_term":"example","match_type":"inferred","evidence_refs":["evidence:a"]}],"semantic_source":"ai_inferred","evidence_refs":["evidence:a"],"status":"candidate","stale_reason":null}]

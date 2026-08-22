@@ -1,0 +1,1 @@
+{"file_path":"<repository-relative-path>","target_commit":"<full-git-commit-sha>","analysis_status":"completed","full_file_read_confirmed":true,"nodes":[],"evidence":[],"decisions":[{"source_object":"<source object>","source_range":{"start_line":1,"end_line":1},"decision":"node_created","node_id":"<node-id>","reason":"<direct evidence>"}],"unresolved_items":[]}

@@ -1,0 +1,45 @@
+{
+  "module_id": "<module-id>",
+  "task_id": "<task-id>",
+  "target_commit": "<full-git-commit-sha>",
+  "analysis_units": [
+    {
+      "source_node_id": "<node-id>",
+      "status": "analyzed_with_edges",
+      "unresolved_reason": null
+    }
+  ],
+  "edges": [
+    {
+      "edge_id": "edge:<canonical-relation-key>",
+      "from_node_id": "<node-id>",
+      "to_node_id": "<node-id>",
+      "from_kind": "Behavior",
+      "to_kind": "Data",
+      "edge_type": "reads",
+      "relation_key": null,
+      "tags": [],
+      "call_sites": [{"file_path": "<path>", "start_line": 1, "end_line": 1}],
+      "semantics": {"summary": "<evidence-grounded relation summary>", "interaction_role": "<role>", "impact": "<impact>"},
+      "evidence_level": "ai_inferred",
+      "confidence": 0.0,
+      "is_heuristic": true,
+      "evidence_refs": ["<evidence-id>"],
+      "status": "active",
+      "stale": false,
+      "stale_reason": null
+    }
+  ],
+  "node_semantics": [
+    {
+      "semantic_id": "semantic:<node-id>",
+      "node_id": "<node-id>",
+      "summary": "<business-facing explanation grounded in evidence>",
+      "business_terms": [{"term": "<term>", "normalized_term": "<normalized>", "match_type": "inferred", "evidence_refs": ["<evidence-id>"]}],
+      "semantic_source": "ai_inferred",
+      "evidence_refs": ["<evidence-id>"],
+      "status": "candidate",
+      "stale_reason": null
+    }
+  ]
+}

@@ -38,7 +38,7 @@ def validate_node(n, ctx):
     if n.get("signature") is None and n.get("sub_kind","") in {"method","constructor","service_method"}: raise ValidationError("signature required for method node")
 
 def validate_edge(e, ctx, node_kinds):
-    required=("edge_id","repository_id","from_node_id","to_node_id","edge_type","semantics","evidence_level","is_heuristic","evidence_refs")
+    required=("edge_id","repository_id","from_node_id","to_node_id","edge_type","semantics","evidence_level","is_heuristic","evidence_refs","status","stale")
     miss=[k for k in required if k not in e]
     if miss: raise ValidationError("missing edge fields: "+", ".join(miss))
     if e["repository_id"] != ctx["repository_id"] or e.get("target_commit",ctx["target_commit"]) != ctx["target_commit"]: raise ValidationError("edge version context mismatch", "version_mismatch")
@@ -46,6 +46,9 @@ def validate_edge(e, ctx, node_kinds):
     if e["edge_type"] not in EDGE_MATRIX.get(pair,set()): raise ValidationError("edge type violates relation matrix", "relation_matrix_violation")
     if e["evidence_level"] == "ai_inferred" and (not e["is_heuristic"] or not e["evidence_refs"]): raise ValidationError("AI edge requires heuristic flag and evidence")
     _obj(e["semantics"], "semantics")
+    if any(not e["semantics"].get(k) for k in ("summary","interaction_role","impact")): raise ValidationError("edge semantics requires summary, interaction_role and impact")
+    if e["edge_type"] in {"calls","dispatches","reads","writes","transforms","calls_external","publishes"} and not e.get("call_sites"): raise ValidationError("call_sites required for this edge type")
+    if e["stale"] and not e.get("stale_reason"): raise ValidationError("stale_reason required when edge is stale")
 
 def validate_semantic(s, ctx, node_ids):
     required=("semantic_id","node_id","repository_id","summary","business_terms","semantic_source","evidence_refs","status")
@@ -54,4 +57,7 @@ def validate_semantic(s, ctx, node_ids):
     if s["node_id"] not in node_ids: raise ValidationError("semantic node not found", "not_found")
     if s["repository_id"] != ctx["repository_id"] or s.get("target_commit",ctx["target_commit"]) != ctx["target_commit"]: raise ValidationError("semantic version context mismatch", "version_mismatch")
     if s["status"] != "candidate" or s["semantic_source"] != "ai_inferred": raise ValidationError("only ai_inferred candidate semantics are accepted")
-    if not isinstance(s["business_terms"], list): raise ValidationError("business_terms must be array")
+    if not isinstance(s["business_terms"], list) or not s["business_terms"]: raise ValidationError("business_terms must be a non-empty array")
+    for term in s["business_terms"]:
+        if not isinstance(term, dict) or any(not term.get(k) for k in ("term","normalized_term","match_type","evidence_refs")):
+            raise ValidationError("business_terms entries require term, normalized_term, match_type and evidence_refs")

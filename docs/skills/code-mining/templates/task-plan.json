@@ -1,0 +1,10 @@
+{
+  "module_id": "<module-id>",
+  "tasks": [
+    {
+      "task_id": "<module-id>-0001",
+      "file_paths": ["<repository-relative-path>"],
+      "rationale": "<derive from manifest paths, language, filename and dependency-facing names only>"
+    }
+  ]
+}

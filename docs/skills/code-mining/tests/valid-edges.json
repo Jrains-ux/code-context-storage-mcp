@@ -1,0 +1,1 @@
+[{"edge_id":"edge:a","from_node_id":"node:a","to_node_id":"node:b","from_kind":"Behavior","to_kind":"Behavior","edge_type":"calls","semantics":{"summary":"a","interaction_role":"call","impact":"b"},"evidence_level":"ai_inferred","confidence":0.9,"is_heuristic":true,"evidence_refs":["evidence:a"],"status":"active","stale":false,"call_sites":[{"file_path":"src/A.java"}]}]
