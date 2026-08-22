@@ -11,3 +11,5 @@ Required identity fields are `repository_id`, a full `target_commit`, and select
 For each selected Module, Business Mining requires its Code Mining Module Manifest, Task Manifests, process logs, decision-ledger/node-analysis output, edge-analysis output, semantic output, and coverage report. These prove completion, retries, and known gaps. It additionally reads `node`, `edge`, `evidence`, and `node_semantic` from MCP; those are the authoritative IDs used in business records.
 
 Business Mining may read read-only context from other completed modules at the same commit. It records each input module in its Task Manifest and never changes ownership.
+
+Each Business Task must then create a `source-read-plan.json` from its candidate Context and graph subgraph. It must read every planned complete source file using `git show <target_commit>:<repository-relative-path>`, record the command and observation in `process-log.md`, and create a matching completed `source-investigation/<investigation_id>.json`. The task remains incomplete when any planned file is unread. Source reads are for business interpretation only and cannot create physical Node/Edge records.

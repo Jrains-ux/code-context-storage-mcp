@@ -8,7 +8,8 @@ required = [
     "templates/run-manifest.json", "templates/module-manifest.json", "templates/task-manifest.json",
     "templates/business-candidates.json", "templates/concepts.json", "templates/contexts.json",
     "templates/mappings.json", "templates/coverage-report.json", "templates/process-log.md",
-    "scripts/validate_artifacts.py"
+    "templates/source-read-plan.json", "templates/source-investigation.json",
+    "scripts/validate_artifacts.py", "tests/test_validate_artifacts.py"
 ]
 errors = [f"missing: {p}" for p in required if not (root / p).is_file()]
 for p in required:

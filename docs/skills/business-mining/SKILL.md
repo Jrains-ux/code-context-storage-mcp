@@ -28,6 +28,8 @@ This skill has one operation: mine business knowledge for selected completed Mod
 - [templates/mappings.json](templates/mappings.json)
 - [templates/coverage-report.json](templates/coverage-report.json)
 - [templates/process-log.md](templates/process-log.md)
+- [templates/source-read-plan.json](templates/source-read-plan.json)
+- [templates/source-investigation.json](templates/source-investigation.json)
 - [references/input-contract.md](references/input-contract.md)
 - [references/mcp-tool-contract.md](references/mcp-tool-contract.md)
 - [scripts/validate_artifacts.py](scripts/validate_artifacts.py)
@@ -39,7 +41,8 @@ This skill has one operation: mine business knowledge for selected completed Mod
 - Each stage writes JSON plus an append-only process-log entry before another Agent uses it. Conversation memory is not a handoff.
 - A business conclusion must cite evidence. AI-created records use `source=ai_inferred` and `status=candidate`.
 - Module is an execution and coverage boundary, not a business boundary. Contexts and mappings may span modules at the same commit.
-- Source inspection is allowed only to resolve an evidence gap, uses `git show <target_commit>:<path>`, and cannot create Node or Edge facts.
+- Each Task must write `source-read-plan.json` before inference, then read every planned complete immutable file only with `git show <target_commit>:<path>`. Each read must create a completed `source-investigation/<investigation_id>.json` and append `process-log.md`; a Task cannot complete until every planned file and every mapping step is traceable to a completed investigation and Evidence.
+- Source inspection cannot create Node or Edge facts, alter `node.payload`, or replace the target commit with working-tree content. A missing physical relation is written to `unresolved_physical_fact_gaps` for Code Mining.
 - A Task is a business candidate/context/subgraph, never a mechanical file split. Run at most one child Agent at a time; retry failures at most five times.
 - Completion is prohibited until validation, persistence, process logs, and coverage reports succeed.
 

@@ -1,0 +1,1 @@
+{"task_id":"<task-id>","run_id":"<run-id>","repository_id":"<repository>","target_commit":"<full-sha>","files":[{"file_path":"src/main/java/example/OrderService.java","module_id":"<module-id>","reason":"mapping-step-or-call-site","line_ranges":[{"start_line":1,"end_line":120}],"read_status":"pending","read_at":null,"investigation_id":null}]}

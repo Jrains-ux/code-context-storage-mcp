@@ -23,7 +23,8 @@ business-mining/
   run-manifest.json
   module-manifests/<module_id>.json
   tasks/<task_id>/manifest.json
-  candidates/ concepts/ contexts/ mappings/ source-investigation/
+  source-read-plan.json
+  candidates/ concepts/ contexts/ mappings/ source-investigation/<investigation_id>.json
   process-log.md
   coverage-report.json|md
 ```
@@ -36,3 +37,5 @@ Business Mining consumes both Code Mining handoff categories:
 2. The authoritative graph facts from MCP: `node`, `edge`, `evidence`, and `node_semantic` for the same repository and commit.
 
 Storage facts do not prove Code Mining coverage, and process artifacts do not replace physical object references. JSON is required for manifests, statuses, structured results, and coverage; Markdown is reserved for reports and process logs that reference their JSON inputs/outputs.
+
+For every Business Mining Task, `source-read-plan.json` is the complete immutable-source read scope. Each planned file must have a completed `source-investigation/<investigation_id>.json` created from exactly `git show <target_commit>:<repository-relative-path>`, and a corresponding `process-log.md` entry. A Task is not complete until all its planned files are completed and every `biz_mapping.steps[]` references a completed investigation and Evidence.

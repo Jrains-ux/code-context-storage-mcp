@@ -1,1 +1,1 @@
-{"run_id":"<run-id>","repository_id":"<repository>","target_commit":"<full-sha>","owner_skill":"business-mining","coverage":{},"uncovered_items":[]}
+{"run_id":"<run-id>","repository_id":"<repository>","target_commit":"<full-sha>","owner_skill":"business-mining","coverage":{},"planned_source_files":0,"completed_source_files":0,"unread_source_files":[],"unresolved_physical_fact_gaps":[],"mapping_step_source_traceability":{},"persistence_status":"pending","uncovered_items":[]}

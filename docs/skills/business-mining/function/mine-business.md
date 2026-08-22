@@ -4,18 +4,19 @@
 
 The input root is `<repository_path>/docs/code-context/<repository_id>/<target_commit>/`. Required inputs are `bootstrap/global-manifest.json`, selected completed `code-mining/modules/<module_id>/manifest.json`, their Task Manifests, file-level decision/edge/semantic artifacts, process logs, coverage reports, and `business-mining/settings/business-mining-config.json`.
 
-Read physical facts only through the MCP contract in [../references/mcp-tool-contract.md](../references/mcp-tool-contract.md). Read source only with `git show <target_commit>:<path>` when the structured evidence is insufficient.
+Read physical facts only through the MCP contract in [../references/mcp-tool-contract.md](../references/mcp-tool-contract.md). Read source only with `git show <target_commit>:<path>`.
 
 ## Flow
 
 1. **Preflight**: validate repository/commit consistency, configuration, MCP availability, and Code Mining artifact completeness. Materialize `business-mining/run-manifest.json` and one Business Module Manifest per selected module. Missing manifests, reports, or required file artifacts become explicit input gaps.
-2. **Fact inventory**: read Code Mining durable outputs and MCP graph facts. Produce a JSON inventory keyed by module, node, edge, evidence, term, Trigger, State, Data, and Integration. Record unresolved/failed upstream files as coverage gaps.
-3. **Candidate discovery**: use symbols, routes, topics, annotations, states, data, integrations, candidate semantics, evidence, and optional immutable source inspection to propose business candidates. Write `business-candidates.json`.
-4. **Directory and context**: normalize terms into `business_scope -> domain -> concept`; split each concept into contexts using entry triggers, callers, roles, state conditions, configuration, and downstream effects. Write `concepts.json` and `contexts.json`.
-5. **Task planning**: create Tasks for independent candidate/context subgraphs. Do not split a path that shares a required state/data dependency or would cause two Agents to write one `biz_mapping`. Execute one Task Agent at a time.
-6. **Mapping analysis**: traverse only existing MCP Edges. Generate complete candidate `biz_mapping` records with preconditions, trigger, ordered steps, state/data changes, side effects, Evidence, and derived node/edge indexes. Missing physical relations remain unresolved.
-7. **Validation and persistence**: validate artifacts locally, then use Business MCP tools in order: directory/terms -> contexts -> mappings -> coverage. Retry a failed stage at most `max_retries` (default 5), preserving each failed attempt artifact.
-8. **Closeout**: write coverage JSON/Markdown, update Module/Task/Run states, and complete only when all required validations and persistence responses succeeded.
+2. **Fact inventory and source plan**: read Code Mining durable outputs and MCP graph facts. Produce a JSON inventory keyed by module, node, edge, evidence, term, Trigger, State, Data, and Integration. For each Task, create `source-read-plan.json` covering entry Trigger/Contract/Behavior files, every candidate step Node file, call sites and branch files, state/data files, Integration side-effect files, and context-disambiguating caller/configuration files across every input Module.
+3. **Immutable source investigation**: for every planned file run `git show <target_commit>:<repository-relative-path>`, write one completed `source-investigation/<investigation_id>.json`, and append the command, path, observations and Evidence to `process-log.md`. Working-tree content and copied fragments are not evidence. Do not create Node or Edge while reading source; record missing physical facts as `unresolved_physical_fact_gaps`.
+4. **Candidate discovery**: use the completed investigations, symbols, routes, topics, annotations, states, data, integrations, candidate semantics and Evidence to propose business candidates. Write `business-candidates.json`.
+5. **Directory and context**: normalize terms into `business_scope -> domain -> concept`; split each concept into contexts using entry triggers, callers, roles, state conditions, configuration, and downstream effects. Write `concepts.json` and `contexts.json`.
+6. **Task planning**: create Tasks for independent candidate/context subgraphs. Do not split a path that shares a required state/data dependency or would cause two Agents to write one `biz_mapping`. Execute one Task Agent at a time.
+7. **Mapping analysis**: traverse only existing MCP Edges. Generate complete candidate `biz_mapping` records with preconditions, trigger, ordered steps, state/data changes, side effects, Evidence, completed `source_read_refs`, and derived node/edge indexes. Missing physical relations remain unresolved.
+8. **Validation and persistence**: validate artifacts locally, then use Business MCP tools in order: directory/terms -> contexts -> mappings -> coverage. Retry a failed stage at most `max_retries` (default 5), preserving each failed attempt artifact.
+9. **Closeout**: write coverage JSON/Markdown, update Module/Task/Run states, and complete only when every planned source file, local validation and persistence response succeeded.
 
 ## Required Mapping Semantics
 
