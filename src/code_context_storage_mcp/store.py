@@ -54,6 +54,8 @@ class Store:
   return [self.dec(r) for r in self.db.execute(q,a)]
  def evidence(self,c,ids):
   q=f"SELECT * FROM evidence WHERE repository_id=? AND source_revision=? AND evidence_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+ def semantics(self,c,ids):
+  q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
  def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
  def graph(self,c,seeds,direction='out',depth=1,edge_types=None,node_budget=100,edge_budget=200):
   seen=set(seeds); frontier=set(seeds); edges={}

@@ -47,7 +47,7 @@ def handle(s,name,a):
   if not a.get('include_snippet'):
    for x in rows:x.pop('snippet',None)
   return {'evidence':rows,'missing_evidence_ids':[x for x in a['evidence_ids'] if x not in found],'target_commit':c['target_commit']}
- c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; ns,es,tr=s.graph(c,a['start_node_ids'],a.get('direction','out'),a.get('depth',1),a.get('edge_types'),a.get('node_budget',100),a.get('edge_budget',200)); return {'nodes':ns,'edges':es,'node_semantics':[],'evidence':[],'truncated':tr,'target_commit':c['target_commit']}
+ c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; ns,es,tr=s.graph(c,a['start_node_ids'],a.get('direction','out'),a.get('depth',1),a.get('edge_types'),a.get('node_budget',100),a.get('edge_budget',200)); ids=[n['node_id'] for n in ns]; sem=s.semantics(c,ids) if 'node_semantics' in a.get('include',[]) else []; ev_ids={x for n in ns for x in n.get('evidence_refs',[])}; ev=s.evidence(c,list(ev_ids)) if 'evidence' in a.get('include',[]) else []; return {'nodes':ns,'edges':es,'node_semantics':sem,'evidence':ev,'truncated':tr,'target_commit':c['target_commit']}
 def main(argv=None):
  p=argparse.ArgumentParser();p.add_argument('--database',default='.data/context.db');s=Store(p.parse_args(argv).database)
  try:
