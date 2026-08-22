@@ -4,7 +4,7 @@ import sys
 
 root = Path(__file__).resolve().parents[1]
 required = [
-    "SKILL.md", "function/mine-business.md", "references/input-contract.md", "references/mcp-tool-contract.md", "references/mcp-parameter-contract.json",
+    "SKILL.md", "function/mine-business.md", "references/input-contract.md", "references/mcp-tool-contract.md", "references/mcp-parameter-contract.json", "references/mcp-usage.md",
     "templates/run-manifest.json", "templates/module-manifest.json", "templates/task-manifest.json",
     "templates/business-candidates.json", "templates/concepts.json", "templates/contexts.json",
     "templates/mappings.json", "templates/coverage-report.json", "templates/process-log.md",
