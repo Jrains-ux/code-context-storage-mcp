@@ -1,12 +1,15 @@
 [build-system]
-requires = []
-build-backend = "backend"
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "code-context-storage-mcp"
 version = "0.1.0"
 description = "Storage MCP server for the code-context knowledge base"
 requires-python = ">=3.11"
+dependencies = [
+    "fastmcp==3.4.7",
+]
 
 [project.scripts]
 code-context-storage-mcp = "code_context_storage_mcp.server:main"
