@@ -29,3 +29,26 @@ def test_fastmcp_registers_all_storage_tools():
     tools = asyncio.run(server.list_tools())
 
     assert {tool.name for tool in tools} == EXPECTED_TOOLS
+
+
+def test_fastmcp_tool_calls_router(monkeypatch):
+    server = create_mcp_server(object())
+    called = []
+    monkeypatch.setattr(
+        server.router,
+        "dispatch",
+        lambda name, arguments: called.append((name, arguments)) or {"ok": True},
+    )
+
+    result = asyncio.run(
+        server.call_tool(
+            "node_batch_get",
+            {"repository_id": "r", "target_commit": "c", "node_ids": []},
+        )
+    )
+
+    assert result.structured_content == {"ok": True}
+    assert called == [(
+        "node_batch_get",
+        {"repository_id": "r", "target_commit": "c", "node_ids": []},
+    )]
