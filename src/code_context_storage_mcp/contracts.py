@@ -65,6 +65,5 @@ PLANNED_TOOLS = {"ingest", "push", "evidence_verify", "dict_read", "dict_write",
 COMPATIBILITY_ALIASES = {
     "get_nodes": "node_batch_get",
     "evidence_get": "evidence_batch_get",
-    "code_context_get": "graph_context_get",
 }
 TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS + SYNC_TOOLS + QUERY_READ_TOOLS + QUERY_ANALYSIS_TOOLS
