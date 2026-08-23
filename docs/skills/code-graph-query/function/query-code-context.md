@@ -39,3 +39,8 @@
     Mapping IDs, matches, graph, Evidence, truncation, and limitations. The graph
     is the temporary subgraph returned by MCP; do not infer missing depths,
     semantic summaries, or truncation reasons locally.
+
+The short-term context selection is Query Skill orchestration state. It is not a
+persisted confirmation record in Storage MCP. A candidate, stale, or rejected
+mapping must remain labeled as such in the returned result and must not be
+reported as a confirmed business fact.

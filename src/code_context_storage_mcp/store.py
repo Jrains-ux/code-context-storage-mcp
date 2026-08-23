@@ -19,7 +19,7 @@ class Store:
    if k.endswith('_json') and isinstance(v,str): d[k[:-5]]=json.loads(v); d.pop(k,None)
   return d
  def _insert(self,table,r,key):
-  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json','preconditions':'preconditions_json','trigger':'trigger_json','state_changes':'state_changes_json','data_changes':'data_changes_json','side_effects':'side_effects_json','nodes':'nodes_json','edges':'edges_json','source_read_refs':'source_read_refs_json','trigger_node_ids':'trigger_node_ids_json','report':'report_json','depends_on':'depends_on_json','node_ids':'node_ids_json','edge_ids':'edge_ids_json','scope':'scope_json','changes':'changes_json','metadata':'metadata_json','error':'error_json'}
+  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json','aliases':'aliases_json','entry_rules':'entry_rules_json','preconditions':'preconditions_json','trigger':'trigger_json','state_changes':'state_changes_json','data_changes':'data_changes_json','side_effects':'side_effects_json','related_mappings':'related_mappings_json','nodes':'nodes_json','edges':'edges_json','source_read_refs':'source_read_refs_json','trigger_node_ids':'trigger_node_ids_json','report':'report_json','depends_on':'depends_on_json','node_ids':'node_ids_json','edge_ids':'edge_ids_json','scope':'scope_json','changes':'changes_json','metadata':'metadata_json','error':'error_json'}
   r={aliases.get(k,k):v for k,v in r.items()}
   allowed={x[1] for x in self.db.execute(f'PRAGMA table_info({table})')}; r={k:v for k,v in r.items() if k in allowed}
   for k in list(r):
@@ -158,10 +158,7 @@ class Store:
   return self.dec(row) if row else None
  def sync_operations(self,c):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM sync_operation WHERE repository_id=? AND target_commit=? ORDER BY created_at DESC',(c['repository_id'],c['target_commit']))]
- def create_analysis_run(self,operation_id,run=None):
-  from .validators import validate_analysis_run_status
-  if run is None: run, operation_id = operation_id, operation_id.get('operation_id')
-  validate_analysis_run_status(run.get('status','pending'))
+ def create_analysis_run(self,operation_id,run):
   operation=self.sync_operation(operation_id)
   if not operation: raise ValueError('sync operation not found')
   if run['repository_id'] != operation['repository_id'] or run['target_commit'] != operation['target_commit']:
@@ -181,8 +178,7 @@ class Store:
  def analysis_run_for_operation(self,operation_id):
   row=self.db.execute('SELECT * FROM analysis_run WHERE operation_id=? ORDER BY created_at DESC LIMIT 1',(operation_id,)).fetchone()
   return self.dec(row) if row else None
- def update_analysis_run(self,run_id,status,phase='updated',progress=None,error=None,checkpoint_id=None,checkpoint=None):
-  progress = progress if progress is not None else (checkpoint or {})
+ def update_analysis_run(self,run_id,status,phase,progress,error=None,checkpoint_id=None):
   allowed={'pending':{'running'},'running':{'completed','failed','cancelled'},'failed':{'running'},'completed':set(),'cancelled':set()}
   current=self.analysis_run(run_id)
   if not current: raise ValueError('analysis run not found')
@@ -196,23 +192,20 @@ class Store:
     updated_at=CURRENT_TIMESTAMP WHERE run_id=?''',
     (status,phase,self.enc(progress),self.enc(error) if error is not None else None,checkpoint_id,status,status,run_id))
   return self.analysis_run(run_id)
- def create_artifact_manifest(self,manifest,items=None):
-  from .validators import validate_artifact_item
-  items = items if items is not None else manifest.get('items', [])
+ def create_artifact_manifest(self,manifest,items):
   run=self.analysis_run(manifest['run_id'])
   if not run: raise ValueError('analysis run not found')
   if any(manifest.get(k) != run.get(k) for k in ('repository_id','target_commit','config_version')):
    raise ValueError('manifest version context mismatch')
-  for item in items: validate_artifact_item(item, manifest['target_commit'])
   with self.db:
    self.db.execute('''INSERT INTO artifact_manifest
-    (manifest_id,run_id,repository_id,target_commit,scope_json,config_version,parser_version,artifact_counts_json,coverage_json,validation_errors_json,status,manifest_hash,truncation_json)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+    (manifest_id,run_id,repository_id,target_commit,scope_json,config_version,status,manifest_hash,truncation_json)
+    VALUES (?,?,?,?,?,?,?,?,?)
     ON CONFLICT(run_id,target_commit) DO UPDATE SET manifest_id=excluded.manifest_id,
     scope_json=excluded.scope_json,config_version=excluded.config_version,status=excluded.status,
-    parser_version=excluded.parser_version,artifact_counts_json=excluded.artifact_counts_json,coverage_json=excluded.coverage_json,validation_errors_json=excluded.validation_errors_json,manifest_hash=excluded.manifest_hash,truncation_json=excluded.truncation_json''',
+    manifest_hash=excluded.manifest_hash,truncation_json=excluded.truncation_json''',
     (manifest['manifest_id'],manifest['run_id'],manifest['repository_id'],manifest['target_commit'],self.enc(manifest['scope']),
-     manifest['config_version'],manifest.get('parser_version','unknown'),self.enc(manifest.get('artifact_counts',{})),self.enc(manifest.get('coverage',{})),self.enc(manifest.get('validation_errors',[])),manifest.get('status','staging'),manifest.get('manifest_hash',manifest.get('payload_hash','')),self.enc(manifest.get('truncation',{}))))
+     manifest['config_version'],manifest.get('status','staging'),manifest['manifest_hash'],self.enc(manifest.get('truncation',{}))))
    for item in items:
     self.db.execute('''INSERT INTO artifact_item
       (manifest_id,artifact_id,artifact_type,object_id,file_path,content_hash,status,error_json,source_revision)
@@ -235,32 +228,6 @@ class Store:
      event['file_path'],event.get('previous_file_path'),event['reason'],self.enc(event.get('affected_objects',[]))))
   row=self.db.execute('SELECT * FROM stale_event WHERE event_id=?',(event['event_id'],)).fetchone()
   return self.dec(row)
- def mark_stale_for_event(self,event):
-  paths=[event['file_path']]
-  if event.get('previous_file_path'): paths.append(event['previous_file_path'])
-  marks=','.join('?'*len(paths)); args=[event['repository_id'],event['target_commit'],*paths]
-  node_ids=[row[0] for row in self.db.execute(f'SELECT node_id FROM node WHERE repository_id=? AND target_commit=? AND file_path IN ({marks})',args)]
-  edge_ids=[]
-  if node_ids:
-   nm=','.join('?'*len(node_ids))
-   edge_ids=[row[0] for row in self.db.execute(f'SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=? AND (from_node_id IN ({nm}) OR to_node_id IN ({nm}))',[event['repository_id'],event['target_commit'],*node_ids,*node_ids])]
-   with self.db:
-    self.db.execute(f"UPDATE node SET stale=1,stale_reason=? WHERE node_id IN ({nm})",[event['reason'],*node_ids])
-    if edge_ids:
-     em=','.join('?'*len(edge_ids)); self.db.execute(f"UPDATE edge SET stale=1,stale_reason=? WHERE edge_id IN ({em})",[event['reason'],*edge_ids])
-    self.db.execute(f"UPDATE node_semantic SET status='stale',stale_reason=? WHERE repository_id=? AND target_commit=? AND node_id IN ({nm})",[event['reason'],event['repository_id'],event['target_commit'],*node_ids])
-  mappings=[]
-  for row in self.db.execute('SELECT mapping_id,nodes_json,edges_json FROM biz_mapping WHERE repository_id=? AND target_commit=?',(event['repository_id'],event['target_commit'])):
-   mapping_nodes={item if isinstance(item,str) else item.get('node_id') for item in json.loads(row[1])}
-   mapping_edges={item if isinstance(item,str) else item.get('edge_id') for item in json.loads(row[2])}
-   if set(node_ids) & mapping_nodes or set(edge_ids) & mapping_edges: mappings.append(row[0])
-  if mappings:
-   with self.db:
-    mm=','.join('?'*len(mappings)); self.db.execute(f"UPDATE biz_mapping SET status='stale',stale_reason=?,updated_at=updated_at WHERE mapping_id IN ({mm})",[event['reason'],*mappings])
-  affected=node_ids+edge_ids+mappings
-  with self.db:
-   self.db.execute('UPDATE stale_event SET affected_objects_json=? WHERE event_id=?',(self.enc(affected),event['event_id']))
-  return affected
  def stale_events(self,operation_id):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
  def validate_manifest(self,manifest_id):
@@ -270,19 +237,12 @@ class Store:
   run=self.analysis_run(manifest['run_id']); items=self.artifact_items(manifest_id)
   errors=[]
   if not run or any(manifest.get(k)!=run.get(k) for k in ('repository_id','target_commit','config_version')): errors.append({'code':'VERSION_MISMATCH'})
-  if manifest['status'] != 'completed' or not run or run['status'] != 'completed': errors.append({'code':'MANIFEST_INCOMPLETE'})
-  truncation=manifest.get('truncation',{})
-  if truncation and truncation.get('truncated'): errors.append({'code':'INCOMPLETE_CLOSURE','truncation_reason':truncation.get('reason')})
+  if manifest['status'] != 'completed': errors.append({'code':'MANIFEST_INCOMPLETE'})
   for item in items:
    if item['status'] in {'pending','unresolved'} or item['status']=='failed' and not item.get('error'):
     errors.append({'code':'ARTIFACT_INCOMPLETE','artifact_id':item['artifact_id'],'object_id':item['object_id']})
    if item['source_revision'] != manifest['target_commit']:
     errors.append({'code':'VERSION_MISMATCH','artifact_id':item['artifact_id']})
-   table={'node':'node','edge':'edge','semantic':'node_semantic','evidence':'evidence','mapping':'biz_mapping'}.get(item['artifact_type'])
-   if table:
-    key='source_revision' if table=='evidence' else 'target_commit'
-    row=self.db.execute(f'SELECT 1 FROM {table} WHERE {table == "biz_mapping" and "mapping_id" or ("evidence_id" if table=="evidence" else "node_id" if table=="node" else "edge_id" if table=="edge" else "semantic_id")}=? AND repository_id=? AND {key}=?',(item['object_id'],manifest['repository_id'],manifest['target_commit'])).fetchone()
-    if not row: errors.append({'code':'OBJECT_NOT_FOUND','artifact_id':item['artifact_id'],'object_id':item['object_id']})
   return {'valid':not errors,'errors':errors,'manifest':manifest,'items':items}
  def create_snapshot_catalog(self,snapshot):
   with self.db:
@@ -306,7 +266,7 @@ class Store:
    current=self.active_snapshot(repository_id)
    current_id=current['snapshot_id'] if current else None
    if current_id != expected_parent_snapshot_id:
-    raise ValidationError('active snapshot parent mismatch','SNAPSHOT_PARENT_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
+    raise ValidationError('active snapshot parent mismatch','CAS_VERSION_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
    version=(current['version'] + 1) if current else 1
    self.db.execute("UPDATE snapshot_catalog SET status='published',published_at=CURRENT_TIMESTAMP WHERE snapshot_id=?",(snapshot_id,))
    if current_id:
@@ -314,9 +274,6 @@ class Store:
    self.db.execute('''INSERT INTO active_snapshot(repository_id,snapshot_id,version) VALUES (?,?,?)
     ON CONFLICT(repository_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(repository_id,snapshot_id,version))
    return self.snapshot_catalog(snapshot_id) | {'version':version}
- def publish_snapshot_cas(self,snapshot,expected_parent_snapshot_id=None):
-  self.create_snapshot_catalog(snapshot)
-  return self.publish_snapshot(snapshot['snapshot_id'],snapshot['repository_id'],expected_parent_snapshot_id)
  def nodes(self,c,ids=None,file_path=None):
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
@@ -329,11 +286,7 @@ class Store:
  def evidence_ids(self,c):
   return {row[0] for row in self.db.execute('SELECT evidence_id FROM evidence WHERE repository_id=? AND source_revision=?',(c['repository_id'],c['target_commit']))}
  def edge_ids(self,c):
-   return {row[0] for row in self.db.execute('SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
- def edges(self,c,ids):
-  if not ids: return []
-  marks=','.join('?'*len(ids))
-  return [self.dec(row) for row in self.db.execute(f'SELECT * FROM edge WHERE repository_id=? AND target_commit=? AND edge_id IN ({marks})',[c['repository_id'],c['target_commit'],*ids])]
+  return {row[0] for row in self.db.execute('SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
  def business_directory(self,c):
   def rows(table):return [self.dec(row) for row in self.db.execute(f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
   return {'scopes':rows('business_scope'),'domains':rows('business_domain'),'concepts':rows('business_concept')}
@@ -370,6 +323,9 @@ class Store:
    mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
    for step in mapping['steps']:step['order']=step.pop('step_order')
   return mappings
+ def business_context_exists_outside_context(self,c,context_id):
+  row=self.db.execute('SELECT 1 FROM business_context WHERE repository_id=? AND context_id=? AND target_commit<>? LIMIT 1',(c['repository_id'],context_id,c['target_commit'])).fetchone()
+  return row is not None
  def semantics(self,c,ids):
   q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
  def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}

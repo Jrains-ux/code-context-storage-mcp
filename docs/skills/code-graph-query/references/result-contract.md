@@ -44,3 +44,36 @@ limitations, and missing snippets are not reconstructed from source.
 
 `graph_context_get` is a read-only, version-bound temporary subgraph operation.
 It does not persist a Query session or modify business Mapping records.
+
+When no context has been selected and more than one same-commit context is
+available, the Query Skill must return before semantic or graph lookup:
+
+```json
+{
+  "status": "needs_user_selection",
+  "repository_id": "orders",
+  "target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "candidates": [
+    {"context_id": "unpaid-order-timeout", "status": "candidate"},
+    {"context_id": "user-manual-close", "status": "candidate"}
+  ],
+  "next_action": "return_to_caller"
+}
+```
+
+After a context is selected, the result remains status-visible and is bound to
+the same repository and commit:
+
+```json
+{
+  "status": "context_bound_result",
+  "context": {"context_id": "unpaid-order-timeout", "source": "candidate"},
+  "mapping_results": [
+    {"mapping_id": "mapping-timeout-close", "status": "candidate", "confidence": 0.8}
+  ],
+  "limitations": ["business mapping is candidate and not a confirmed business fact"]
+}
+```
+
+Candidate, stale, and rejected mappings are preserved by the read API. Only an
+accepted mapping may be described by the caller as a confirmed business fact.

@@ -74,18 +74,21 @@ class SemanticRecord(Record):
 class BusinessScopeRecord(Record):
     _tuple_fields = {"evidence_refs"}
     scope_id: str; repository_id: str; target_commit: str; name: str; summary: str; evidence_refs: tuple[str, ...]; status: str; source: str
+    display_name: str = ""; description: str = ""
 
 
 @dataclass(frozen=True)
 class BusinessDomainRecord(Record):
     _tuple_fields = {"evidence_refs"}
     domain_id: str; scope_id: str; repository_id: str; target_commit: str; name: str; summary: str; evidence_refs: tuple[str, ...]; status: str; source: str
+    display_name: str = ""; description: str = ""
 
 
 @dataclass(frozen=True)
 class BusinessConceptRecord(Record):
-    _tuple_fields = {"evidence_refs"}
+    _tuple_fields = {"aliases", "entry_rules", "evidence_refs"}
     concept_id: str; domain_id: str; repository_id: str; target_commit: str; name: str; normalized_name: str; summary: str; evidence_refs: tuple[str, ...]; status: str; source: str
+    concept: str = ""; display_name: str = ""; type: str = "flow"; aliases: tuple[str, ...] = (); entry_rules: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -101,8 +104,9 @@ class BusinessDirectoryRecord(Record):
 
 @dataclass(frozen=True)
 class BusinessMappingStepRecord(Record):
-    _tuple_fields = {"node_ids", "edge_ids", "depends_on", "evidence_refs", "source_read_refs"}
+    _tuple_fields = {"node_ids", "edge_ids", "depends_on", "evidence_refs", "source_read_refs", "preconditions", "state_changes", "data_changes", "side_effects", "related_mappings"}
     step_id: str; order: int; node_ids: tuple[str, ...]; edge_ids: tuple[str, ...]; evidence_refs: tuple[str, ...]; source_read_refs: tuple[str, ...]; depends_on: tuple[str, ...]; step_type: str = "action"; summary: str = ""
+    preconditions: tuple[Any, ...] = (); state_changes: tuple[Any, ...] = (); data_changes: tuple[Any, ...] = (); side_effects: tuple[Any, ...] = (); related_mappings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

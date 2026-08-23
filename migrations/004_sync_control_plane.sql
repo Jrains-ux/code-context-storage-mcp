@@ -82,10 +82,6 @@ CREATE TABLE IF NOT EXISTS artifact_manifest (
   target_commit TEXT NOT NULL,
   scope_json TEXT NOT NULL,
   config_version TEXT NOT NULL,
-  parser_version TEXT NOT NULL DEFAULT 'unknown',
-  artifact_counts_json TEXT NOT NULL DEFAULT '{}',
-  coverage_json TEXT NOT NULL DEFAULT '{}',
-  validation_errors_json TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL CHECK (status IN ('staging','completed','rejected')),
   manifest_hash TEXT NOT NULL,
   truncation_json TEXT NOT NULL,
@@ -125,13 +121,6 @@ CREATE TABLE IF NOT EXISTS active_snapshot (
   repository_id TEXT PRIMARY KEY,
   snapshot_id TEXT NOT NULL REFERENCES snapshot_catalog(snapshot_id),
   version INTEGER NOT NULL,
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS sync_active_snapshot (
-  repository_id TEXT PRIMARY KEY,
-  snapshot_id TEXT,
-  version INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

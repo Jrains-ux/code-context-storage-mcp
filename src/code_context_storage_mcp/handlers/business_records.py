@@ -33,6 +33,10 @@ class BusinessRecordsHandler(Handler):
 
     def list_mappings(self, arguments):
         c = self._context(arguments); context(c)
+        selected = self.store.business_contexts_filtered(c, concept_id=None)
+        if not any(item["context_id"] == arguments["context_id"] for item in selected):
+            if self.store.business_context_exists_outside_context(c, arguments["context_id"]):
+                return {"status": "stale_or_scope_mismatch", "mappings": [], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
         mappings = self.store.query_business_mappings(c, arguments["context_id"], arguments.get("mapping_ids"), arguments.get("document_type"))
         for mapping in mappings:
             mapping["nodes"] = [item["node_id"] if isinstance(item, dict) else item for item in mapping.get("nodes", [])]
@@ -46,7 +50,7 @@ class BusinessRecordsHandler(Handler):
 
     def upsert_directory(self, arguments):
         c = arguments["context"]; context(c)
-        directory = {key: arguments[key] for key in ("scopes", "domains", "concepts")}
+        directory = {key: [self._directory_defaults(key, item) for item in arguments[key]] for key in ("scopes", "domains", "concepts")}
         validate_business_directory(directory, c, self.store.evidence_ids(c))
         return self._write_idempotently(
             "business_directory_batch_upsert", c, arguments, arguments.get("idempotency_key"),
@@ -57,6 +61,18 @@ class BusinessRecordsHandler(Handler):
                 "concept_ids": [item["concept_id"] for item in directory["concepts"]],
             }),
         )
+
+    @staticmethod
+    def _directory_defaults(kind, item):
+        result = dict(item)
+        result.setdefault("display_name", result.get("name", ""))
+        result.setdefault("description", result.get("summary", ""))
+        if kind == "concepts":
+            result.setdefault("concept", result.get("normalized_name", result.get("name", "")))
+            result.setdefault("type", "flow")
+            result.setdefault("aliases", [])
+            result.setdefault("entry_rules", [])
+        return result
 
     def upsert_contexts(self, arguments):
         c = arguments["context"]; context(c); directory = self.store.business_directory(c)

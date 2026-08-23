@@ -1,6 +1,9 @@
 import hashlib, json
 from .contracts import NODE_KINDS, PAYLOAD_REQUIRED, EDGE_MATRIX, BUSINESS_DOCUMENT_TYPES, BUSINESS_CANDIDATE_STATUS, BUSINESS_AI_SOURCE
 
+BUSINESS_CONCEPT_TYPES = BUSINESS_DOCUMENT_TYPES
+BUSINESS_MAPPING_STEP_TYPES = {"trigger", "decision", "action", "state_change", "data_change", "integration", "side_effect"}
+
 class ValidationError(ValueError):
     def __init__(self, message, code="validation_error", details=None, retryable=False):
         super().__init__(message); self.code=code; self.details=details or {}; self.retryable=retryable
@@ -35,6 +38,28 @@ def context(ctx, keys=("repository_id", "target_commit")):
 
 def _obj(value, field):
     if not isinstance(value, dict): raise ValidationError(f"{field} must be object")
+
+def _require_string(value, field):
+    if not isinstance(value, str) or not value.strip(): raise ValidationError(f"{field} must be a non-empty string")
+
+def _require_string_list(value, field):
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise ValidationError(f"{field} must be an array of non-empty strings")
+
+def _validate_entry_rule(rule):
+    _obj(rule, "entry_rule")
+    for key in ("repository_name", "path"): _require_string(rule.get(key), f"entry_rule.{key}")
+    selectors = ("package_starts_with", "class_name_equals", "method_name_equals")
+    if not any(rule.get(key) for key in selectors): raise ValidationError("entry_rule requires at least one code selector")
+    for key in selectors:
+        if key in rule and rule[key] is not None: _require_string(rule[key], f"entry_rule.{key}")
+
+def _validate_nested_objects(value, field, evidence_ids):
+    if not isinstance(value, list): raise ValidationError(f"{field} must be an array")
+    for item in value:
+        _obj(item, field)
+        if "evidence_refs" in item and not set(item["evidence_refs"]) <= evidence_ids:
+            raise ValidationError(f"{field}.evidence_refs must exist", "not_found")
 
 def validate_evidence(e, ctx):
     required=("evidence_id","repository_id","evidence_type","source_revision","extractor")
@@ -100,7 +125,13 @@ def validate_business_candidates(candidates, ctx, evidence_ids):
 def validate_business_directory(directory, ctx, evidence_ids):
     for key, identifier, required in (("scopes","scope_id",("scope_id","name","summary","evidence_refs","status","source")),("domains","domain_id",("domain_id","scope_id","name","summary","evidence_refs","status","source")),("concepts","concept_id",("concept_id","domain_id","name","normalized_name","summary","evidence_refs","status","source"))):
         if not isinstance(directory.get(key),list): raise ValidationError(f"{key} must be an array")
-        for record in directory[key]: _business_record(record,ctx,evidence_ids,required)
+        for record in directory[key]:
+            _business_record(record,ctx,evidence_ids,required)
+            if key == "concepts":
+                if record.get("type", "flow") not in BUSINESS_CONCEPT_TYPES: raise ValidationError("invalid business concept type")
+                _require_string_list(record.get("aliases", []), "concept.aliases")
+                if not isinstance(record.get("entry_rules", []), list): raise ValidationError("concept.entry_rules must be an array")
+                for rule in record.get("entry_rules", []): _validate_entry_rule(rule)
     scope_ids={record["scope_id"] for record in directory["scopes"]}
     if any(record["scope_id"] not in scope_ids for record in directory["domains"]): raise ValidationError("domain scope not found")
     domain_ids={record["domain_id"] for record in directory["domains"]}
@@ -116,6 +147,12 @@ def validate_business_contexts(contexts, ctx, concept_ids, node_ids, evidence_id
 def validate_business_mapping(mapping, ctx, directory, contexts, node_ids, edge_ids, evidence_ids):
     required=("mapping_id","biz_id","scope_id","domain_id","concept_id","context_id","document_type","title","requirement","summary","preconditions","trigger","steps","state_changes","data_changes","side_effects","nodes","edges","evidence_refs","status","source","created_at","updated_at")
     _business_record(mapping,ctx,evidence_ids,required)
+    _obj(mapping["trigger"], "trigger")
+    for field in ("preconditions", "state_changes", "data_changes", "side_effects"):
+        _validate_nested_objects(mapping[field], field, evidence_ids)
+    if "related_mappings" in mapping: _require_string_list(mapping["related_mappings"], "related_mappings")
+    if "evidence_refs" in mapping["trigger"] and not set(mapping["trigger"]["evidence_refs"]) <= evidence_ids:
+        raise ValidationError("trigger.evidence_refs must exist", "not_found")
     if mapping["document_type"] not in BUSINESS_DOCUMENT_TYPES: raise ValidationError("invalid business document_type")
     scopes={item["scope_id"]:item for item in directory["scopes"]}
     domains={item["domain_id"]:item for item in directory["domains"]}
@@ -128,6 +165,11 @@ def validate_business_mapping(mapping, ctx, directory, contexts, node_ids, edge_
     for index, step in enumerate(mapping["steps"],1):
         if not step.get("step_id") or step["step_id"] in step_ids or step.get("order")!=index: raise ValidationError("invalid business mapping step order")
         step_ids.add(step["step_id"])
+        if step.get("step_type") not in BUSINESS_MAPPING_STEP_TYPES: raise ValidationError("invalid business mapping step_type")
+        _require_string(step.get("summary"), "step.summary")
+        for field in ("preconditions", "state_changes", "data_changes", "side_effects"):
+            if field in step: _validate_nested_objects(step[field], f"step.{field}", evidence_ids)
+        if "related_mappings" in step: _require_string_list(step["related_mappings"], "step.related_mappings")
         if not step.get("node_ids") or not step.get("evidence_refs") or not step.get("source_read_refs"): raise ValidationError("business mapping step requires node_ids, evidence_refs and source_read_refs")
         if not set(step["node_ids"]) <= node_ids or not set(step.get("edge_ids",[])) <= edge_ids or not set(step["evidence_refs"]) <= evidence_ids: raise ValidationError("business mapping step references not found", "not_found")
         if not set(step.get("depends_on",[])) <= step_ids: raise ValidationError("business mapping step dependency not found")
