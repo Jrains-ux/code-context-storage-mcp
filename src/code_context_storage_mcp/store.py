@@ -5,7 +5,7 @@ class Store:
  def __init__(self,database):
   Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
   for migration in sorted((ROOT/'migrations').glob('*.sql')): self.db.executescript(migration.read_text(encoding='utf-8'))
-  self.db.execute('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY,result_json TEXT NOT NULL)'); self.db.commit()
+  self.db.commit()
  def close(self): self.db.close()
  enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
  def dec(self,row):
@@ -79,9 +79,12 @@ class Store:
   return [dict(row) for row in rows]
  def traverse(self,node_ids,depth=1,direction='out',limit=100):
   c={'repository_id':self.db.execute('SELECT repository_id FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0],'target_commit':self.db.execute('SELECT target_commit FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0]}; return self.graph(c,node_ids,direction,depth, node_budget=100, edge_budget=limit)[1]
- def idem(self,key):
-  r=self.db.execute('SELECT result_json FROM idempotency WHERE key=?',(key,)).fetchone(); return json.loads(r[0]) if r else None
- def save_idem(self,key,result): self.db.execute('INSERT OR REPLACE INTO idempotency VALUES (?,?)',(key,self.enc(result))); self.db.commit()
+ def get_idempotency(self,tool_name,repository_id,target_commit,client_key):
+  row=self.db.execute('SELECT payload_sha256,result_json FROM idempotency_request WHERE tool_name=? AND repository_id=? AND target_commit=? AND client_key=?',(tool_name,repository_id,target_commit,client_key)).fetchone()
+  return {'payload_sha256':row['payload_sha256'],'result':json.loads(row['result_json'])} if row else None
+ def put_idempotency(self,tool_name,repository_id,target_commit,client_key,payload_sha256,result):
+  with self.db:
+   self.db.execute('INSERT INTO idempotency_request(tool_name,repository_id,target_commit,client_key,payload_sha256,result_json) VALUES (?,?,?,?,?,?) ON CONFLICT(tool_name,repository_id,target_commit,client_key) DO UPDATE SET payload_sha256=excluded.payload_sha256,result_json=excluded.result_json',(tool_name,repository_id,target_commit,client_key,payload_sha256,self.enc(result)))
  def nodes(self,c,ids=None,file_path=None):
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
