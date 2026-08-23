@@ -1,6 +1,6 @@
 # Code Graph Query Skill Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 在 `code-context-storage-mcp` 中交付 `docs/skills/code-graph-query`，让外部 AI 能在指定 `repository_id + target_commit` 内完成“业务上下文确认 -> 自适应词项召回 -> 受限图扩展 -> 可追溯结果”的只读查询。
 
@@ -120,7 +120,7 @@
 - Test: `tests/test_real_mcp_tools.py`
 - Test: `tests/test_real_business_mcp_tools.py`
 
-- [ ] **Step 1: 运行现有 MCP 回归**
+- [x] **Step 1: 运行现有 MCP 回归**
 
 Run:
 
@@ -132,7 +132,7 @@ python -m pytest tests/test_fastmcp_server.py tests/test_real_mcp_tools.py tests
 
 Expected: 当前 16 个 Storage Tool 的 FastMCP 注册、代码图读取和业务写入回归全部通过。记录通过数；任何失败必须先修复，不能在失败基线上继续。
 
-- [ ] **Step 2: 记录当前 Tool 缺口**
+- [x] **Step 2: 记录当前 Tool 缺口**
 
 Run:
 
@@ -142,11 +142,11 @@ rg -n 'semantic_term_search|business_directory_get|business_context_list|busines
 
 Expected: 四个 Query Read Tool 都不存在；已有 `semantic_term_index`、`business_context`、`biz_mapping` 和 `biz_mapping_step` 只能由内部 Store 或写入流程访问。
 
-- [ ] **Step 3: 新建失败测试文件和共享 fixture**
+- [x] **Step 3: 新建失败测试文件和共享 fixture**
 
 Create `tests/test_query_read_tools.py`。创建 `seed_query_data(store)`，以同一 `repository_id="orders"` 写入 `commit-a` 和 `commit-b` 的 Evidence、Node、candidate/accepted Semantic、Scope/Domain/Concept、两个 Context 和两个 Mapping；每个 Mapping 至少包含两个有序 `steps[]`。fixture 必须通过现有 `Router.dispatch()` 或现有 Handler 的公开 Tool 调用写入数据，不能直接执行 SQL。
 
-- [ ] **Step 4: 写入首个失败断言**
+- [x] **Step 4: 写入首个失败断言**
 
 在 `tests/test_query_read_tools.py` 写入：
 
@@ -168,7 +168,7 @@ def test_semantic_term_search_is_commit_isolated_and_reports_source(store):
     assert result["target_commit"] == "commit-a"
 ```
 
-- [ ] **Step 5: 运行失败测试并记录缺失 Tool**
+- [x] **Step 5: 运行失败测试并记录缺失 Tool**
 
 Run:
 
@@ -192,7 +192,7 @@ Expected: FAIL，错误表明 `semantic_term_search` 未注册。该失败是 Ta
 - Modify: `tests/test_query_read_tools.py`
 - Modify: `tests/test_fastmcp_server.py`
 
-- [ ] **Step 0: 为读取响应写入快照包络的失败断言**
+- [x] **Step 0: 为读取响应写入快照包络的失败断言**
 
 在 `tests/test_query_read_tools.py` 新增并运行下列断言；fixture 使用已有 `code_facts_commit` 写入一个 Node 与 Evidence：
 
@@ -221,7 +221,7 @@ python -m pytest tests/test_query_read_tools.py::test_existing_read_tools_return
 
 Expected: FAIL；当前三个读取 Handler 仅返回 `target_commit`，尚未统一返回 `repository_id`。该失败是后续响应包络实现的 RED 基线。
 
-- [ ] **Step 1: 注册只读 Tool 常量**
+- [x] **Step 1: 注册只读 Tool 常量**
 
 在 `contracts.py` 定义并加入 `TOOLS`：
 
@@ -238,7 +238,7 @@ TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS + QUERY_READ_TOOLS
 
 这些 Tool 只能出现在读取 Handler 的 router 映射中；不得赋予 `idempotency_key`，不得调用 `_write_idempotently`，不得写入任何表。
 
-- [ ] **Step 2: 定义精确的 FastMCP 输入契约**
+- [x] **Step 2: 定义精确的 FastMCP 输入契约**
 
 在 `tool_definitions.py` 增加如下 properties 和 required 字段：
 
@@ -259,7 +259,7 @@ TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS + QUERY_READ_TOOLS
 
 `business_directory_get` 必填 `repository_id`、`target_commit`；`business_context_list` 必填上述两个字段、可选 `concept_id`；`business_mapping_list` 必填上述两个字段和非空 `context_id`，可选 `mapping_ids[]`。维持仓库内现有 `_definition()` 结构，不复制另一套 schema 注册代码。
 
-- [ ] **Step 3: 实现 Store 的参数化读取方法**
+- [x] **Step 3: 实现 Store 的参数化读取方法**
 
 在 `store.py` 增加以下方法，所有 SQL 必须包含 `repository_id=? AND target_commit=?`：
 
@@ -280,7 +280,7 @@ def query_business_mappings(self, c, context_id, mapping_ids=None):
 
 `query_business_contexts()` 返回相同版本的完整 Context 行，按 `context_id` 排序。`query_business_mappings()` 必须在 SQL 层以 `context_id` 过滤，并复用现有 `business_mappings()` 的步骤聚合；可选 `mapping_ids` 非空时再以其过滤，按 `mapping_id` 稳定排序返回，并保留每个 Mapping 的 `steps` 由 `step_order` 升序排列。Context 不存在或该 Context 无 Mapping 时返回空数组，不能回退到其他 Context。
 
-- [ ] **Step 4: 实现 Handler 和 Router 分派**
+- [x] **Step 4: 实现 Handler 和 Router 分派**
 
 在 `GraphReadsHandler` 实现：
 
@@ -308,7 +308,7 @@ def search_semantic_terms(self, arguments):
 
 保持既有 `nodes`、`evidence`、`edges`、`missing_*`、`truncated` 字段和默认行为不变；不得修改 Node、Edge 或 Evidence 子对象的字段含义。
 
-- [ ] **Step 5: 完成正向与负向单元测试**
+- [x] **Step 5: 完成正向与负向单元测试**
 
 在 `tests/test_query_read_tools.py` 添加以下场景：
 
@@ -376,11 +376,11 @@ def test_query_read_tools_do_not_change_database_contents(store):
 
 最后一个测试应在调用四个读取 Tool 前后分别读取 `node`、`semantic_term_index`、`business_context`、`biz_mapping` 的行数并断言完全相同。
 
-- [ ] **Step 6: 更新 FastMCP 注册回归**
+- [x] **Step 6: 更新 FastMCP 注册回归**
 
 在 `tests/test_fastmcp_server.py` 的 `EXPECTED_TOOLS` 加入四个 Tool，并断言 `semantic_term_search` 的 `terms`、`business_mapping_list` 的 `context_id` 位于 schema required。不得只断言 Tool 数量。
 
-- [ ] **Step 7: 运行定向验证**
+- [x] **Step 7: 运行定向验证**
 
 Run:
 
@@ -393,7 +393,7 @@ python -m py_compile src/code_context_storage_mcp/contracts.py src/code_context_
 
 Expected: 所有 Query Read Tool 测试和 FastMCP 注册测试通过，编译无错误。
 
-- [ ] **Step 8: 提交只读数据面**
+- [x] **Step 8: 提交只读数据面**
 
 ```powershell
 git add src/code_context_storage_mcp tests/test_query_read_tools.py tests/test_fastmcp_server.py
@@ -408,7 +408,7 @@ git commit -m "feat: add versioned query read tools"
 - Create: `tests/test_real_query_mcp_tools.py`
 - Modify: `tests/test_real_mcp_tools.py`（仅复用 helper 时）
 
-- [ ] **Step 1: 写入真实 stdio 端到端测试**
+- [x] **Step 1: 写入真实 stdio 端到端测试**
 
 创建 `tests/test_real_query_mcp_tools.py`，沿用 `tests/test_real_mcp_tools.py` 的 `subprocess.Popen`、`initialize`、`notifications/initialized` 和 `tools/call` helper。测试按下列顺序调用真实进程：
 
@@ -428,7 +428,7 @@ code_facts_commit
 
 测试数据必须使用 `repository_id="orders"`、完整 40 位 `target_commit`（例如 `"a" * 40`），并生成两个 Context：`unpaid-order-timeout` 和 `user-manual-close`。两个 Mapping 的 Node 集合不同，以证明 Context 选择后不会混用路径。
 
-- [ ] **Step 2: 加入场景歧义和范围断言**
+- [x] **Step 2: 加入场景歧义和范围断言**
 
 端到端测试中断言：
 
@@ -451,11 +451,11 @@ assert set(timeout_mapping["nodes"]) == {"timeout-trigger", "close-if-unpaid"}
 
 后续 `graph_context_get` 的 `start_node_ids` 只能取 `timeout_mapping["nodes"]`，并断言图结果不包含用户主动关单 Node。
 
-- [ ] **Step 3: 验证候选状态和证据**
+- [x] **Step 3: 验证候选状态和证据**
 
 调用 `semantic_term_search` 时断言候选 `semantic_status="candidate"`、`semantic_source="ai_inferred"` 原样返回；调用 `evidence_batch_get` 时断言每个关键 Node 的 Evidence 含 `file_path`、`start_line`、`end_line`、`source_revision`。不得在测试或实现中把 candidate 改写为 accepted。
 
-- [ ] **Step 4: 运行真实 MCP 回归**
+- [x] **Step 4: 运行真实 MCP 回归**
 
 Run:
 
@@ -467,7 +467,7 @@ python -m pytest tests/test_real_query_mcp_tools.py tests/test_real_mcp_tools.py
 
 Expected: 所有请求通过 FastMCP stdio，不暴露 SQLite 路径或 SQL，且没有跨 commit、跨 Context 的 Node、Mapping 或 Evidence。
 
-- [ ] **Step 5: 提交端到端回归**
+- [x] **Step 5: 提交端到端回归**
 
 ```powershell
 git add tests/test_real_query_mcp_tools.py tests/test_real_mcp_tools.py
@@ -486,7 +486,7 @@ git commit -m "test: verify query read MCP workflow"
 - Create: `docs/skills/code-graph-query/scripts/validate_skill_structure.py`
 - Create: `docs/skills/code-graph-query/tests/test_query_skill_contract.py`
 
-- [ ] **Step 1: 写入失败的 Skill 结构测试**
+- [x] **Step 1: 写入失败的 Skill 结构测试**
 
 创建 `tests/test_query_skill_contract.py`：
 
@@ -526,7 +526,7 @@ def test_query_skill_uses_only_read_tools_and_requires_a_commit():
         assert forbidden not in text
 ```
 
-- [ ] **Step 2: 运行失败测试**
+- [x] **Step 2: 运行失败测试**
 
 Run:
 
@@ -537,7 +537,7 @@ python -m pytest docs/skills/code-graph-query/tests/test_query_skill_contract.py
 
 Expected: FAIL，因为 Query Skill 目录尚未创建。
 
-- [ ] **Step 3: 编写 `SKILL.md` 的路由与安全规则**
+- [x] **Step 3: 编写 `SKILL.md` 的路由与安全规则**
 
 `SKILL.md` 必须使用与现有 `business-mining`、`code-mining` 相同的 YAML front matter 风格，声明名称 `code-graph-query`、版本和只读用途。正文必须将唯一操作路由到 `function/query-code-context.md`，并明确下列输入：
 
@@ -554,7 +554,7 @@ Expected: FAIL，因为 Query Skill 目录尚未创建。
 
 正文必须写明：Context 选择是 Query Skill 的短期对话状态；不得把它持久化、不得跨用户复用、不得使用其他 commit 的 Context；所有 MCP 调用使用相同 repository/commit。
 
-- [ ] **Step 4: 编写完整查询流程**
+- [x] **Step 4: 编写完整查询流程**
 
 在 `function/query-code-context.md` 写入以下不可省略的步骤：
 
@@ -573,7 +573,7 @@ Expected: FAIL，因为 Query Skill 目录尚未创建。
 12. 返回主状态 context_bound_result 或 candidate_structure、snapshot={repository_id,target_commit}、context、mapping_ids、matches、paths/graph、evidence、truncated、limitations。候选 Semantic 或 Mapping 永远不得描述为已确认业务事实。
 ```
 
-- [ ] **Step 5: 写入 Tool 和结果引用契约**
+- [x] **Step 5: 写入 Tool 和结果引用契约**
 
 `references/mcp-tool-contract.md` 必须先给出 20 个 Tool 的目录表，每一行写明类别（校验、写入、维护、读取、Query 读取）、必填输入、可选输入、成功输出和确定性操作。随后单列 Query Skill 允许调用的六个读取 Tool，给出真实请求字段、响应字段和错误处理规则，特别说明：
 
@@ -608,7 +608,7 @@ Expected: FAIL，因为 Query Skill 目录尚未创建。
 
 `needs_user_selection` 只能返回候选 Context 与版本；`truncated=true` 不覆盖主状态；`candidate_structure` 必须写明未找到同版本的场景绑定 Mapping；`evidence` 中只能引用 MCP 返回的对象。
 
-- [ ] **Step 6: 编写并运行结构校验器**
+- [x] **Step 6: 编写并运行结构校验器**
 
 `scripts/validate_skill_structure.py` 必须检查上述五个必需文件存在，读取 `SKILL.md`，验证六个只读 Tool 名称存在，并拒绝四个写入 Tool 名称。脚本成功时输出：
 
@@ -626,7 +626,7 @@ python -m pytest docs/skills/code-graph-query/tests/test_query_skill_contract.py
 
 Expected: 结构校验和静态契约测试都通过。
 
-- [ ] **Step 7: 提交 Query Skill**
+- [x] **Step 7: 提交 Query Skill**
 
 ```powershell
 git add docs/skills/code-graph-query
@@ -642,11 +642,11 @@ git commit -m "feat: add context-first code graph query skill"
 - Modify: `docs/superpowers/plans/2026-08-23-code-graph-query-skill-implementation-plan.md`
 - Review: all files changed in Tasks 1-4
 
-- [ ] **Step 1: 更新仓库 README 的查询能力说明**
+- [x] **Step 1: 更新仓库 README 的查询能力说明**
 
 在 `README.md` 的 Tool 或 Skill 一览中增加一段，准确说明 Query Skill 位于 `docs/skills/code-graph-query/`，依赖四个 Query Read Tool 和已有 `graph_context_get`、`evidence_batch_get`。明确它只读、要求完整 `target_commit`、多 Context 时请求选择、候选语义不会自动成为确认结论。
 
-- [ ] **Step 2: 执行完整验证**
+- [x] **Step 2: 执行完整验证**
 
 Run:
 
@@ -661,7 +661,7 @@ git diff --check
 
 Expected: 所有 pytest 测试通过；结构校验输出 `code-graph-query structure valid (5 required files)`；编译和空白检查无错误。
 
-- [ ] **Step 3: 进行查询安全自审**
+- [x] **Step 3: 进行查询安全自审**
 
 逐项执行并记录结论：
 
@@ -677,7 +677,7 @@ Expected: 所有 pytest 测试通过；结构校验输出 `code-graph-query stru
 
 若任一项不满足，修复后重新运行 Step 2。
 
-- [ ] **Step 4: 提交文档和最终验证记录**
+- [x] **Step 4: 提交文档和最终验证记录**
 
 ```powershell
 Set-Location E:\AiDoc\project\code-context-storage-mcp
