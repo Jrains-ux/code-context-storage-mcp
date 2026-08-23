@@ -16,7 +16,8 @@
 6. Build an initial `term_plan` from the query, selected Context names and summary,
    and Mapping step names. Prefer exact context terms, user actions, user objects,
    and state terms. Keep at most five terms.
-7. Call `semantic_term_search` with the initial terms, selected concept, Mapping
+7. Call `search_nodes` with the initial terms and the bound `execution_context`.
+   Older clients may use `semantic_term_search` with the initial terms, selected concept, Mapping
    node IDs, and statuses `candidate` and `accepted`. Mark returned matches with
    `retrieval_stage=initial`; preserve semantic status and source.
 8. If the first round returns fewer than two distinct node IDs, derive an
@@ -28,7 +29,7 @@
    `retrieval_stage=expanded`. If no Node is found, return `candidate_structure` or
    `not_found` according to `allow_structural_exploration`.
 10. Select at most five Nodes, using `node_batch_get` when candidate details are
-    incomplete, and call `graph_context_get` using the fixed intent
+    incomplete, and call `traverse_graph` using the fixed intent
     strategy from the Skill. Pass the selected Node IDs, fixed allowed edge types,
     and the relevant budgets.
 11. Gather Evidence IDs from all returned Nodes, Edges, and Mapping steps. Call
@@ -38,7 +39,9 @@
     structural fallback is `candidate_structure`. Include the snapshot, Context,
     Mapping IDs, matches, graph, Evidence, truncation, and limitations. The graph
     is the temporary subgraph returned by MCP; do not infer missing depths,
-    semantic summaries, or truncation reasons locally.
+    semantic summaries, or truncation reasons locally. `find_paths` and
+    `analyze_impact` are read-only helpers; `code_context_get` combines confirmed
+    mappings, candidate structure, and a temporary graph without writing.
 
 The short-term context selection is Query Skill orchestration state. It is not a
 persisted confirmation record in Storage MCP. A candidate, stale, or rejected

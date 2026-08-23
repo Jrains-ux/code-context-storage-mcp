@@ -15,7 +15,7 @@ def test_tool_catalog_preserves_all_mining_tools():
  assert set(TOOL_DEFINITIONS) == set(TOOLS) | set(CANONICAL_TOOLS)
 
 def test_tools_are_narrow_and_schematized():
- assert len(TOOLS)==27
+ assert len(TOOLS)==32
  assert all(TOOL_DEFINITIONS[x]['inputSchema']['type']=='object' and TOOL_DEFINITIONS[x]['inputSchema']['required'] for x in TOOLS)
 
 

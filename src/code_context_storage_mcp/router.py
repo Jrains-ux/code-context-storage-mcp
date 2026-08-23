@@ -43,6 +43,7 @@ class ToolRouter:
             "find_paths": self.graph_reads.find_paths,
             "analyze_impact": self.graph_reads.analyze_impact,
             "traverse_graph": self.graph_reads.traverse_graph,
+            "code_context_get": self.graph_reads.code_context_get,
             "evidence_get": self.graph_reads.get_evidence,
             "business_mapping_search": self.business_records.mapping_search,
             "business_mapping_get": self.business_records.mapping_get,

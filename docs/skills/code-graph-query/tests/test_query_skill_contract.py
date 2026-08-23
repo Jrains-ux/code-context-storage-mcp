@@ -21,6 +21,8 @@ def test_query_skill_uses_only_read_tools_and_requires_a_commit():
         "`semantic_term_search`", "`business_directory_get`",
         "`business_context_list`", "`business_mapping_list`",
         "`node_batch_get`", "`graph_context_get`", "`evidence_batch_get`",
+        "`search_nodes`", "`traverse_graph`", "`find_paths`",
+        "`analyze_impact`", "`code_context_get`",
     ):
         assert tool in text
     assert "`target_commit`" in text

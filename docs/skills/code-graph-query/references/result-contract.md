@@ -42,7 +42,13 @@ invalid input or an MCP failure.
 Evidence contains only objects returned by MCP. Missing IDs are listed in
 limitations, and missing snippets are not reconstructed from source.
 
-`graph_context_get` is a read-only, version-bound temporary subgraph operation.
+Formal graph results distinguish `confirmed_business_refs`, `candidate_structure`,
+and `temporary_graph`. The temporary graph is read-only and never persisted as a
+business mapping. Each result is bound to `execution_context`; a scope or source
+revision mismatch returns `stale_or_scope_mismatch` rather than mixing records.
+
+`traverse_graph`, `find_paths`, `analyze_impact`, and `graph_context_get` are
+read-only, version-bound temporary subgraph operations.
 It does not persist a Query session or modify business Mapping records.
 
 When no context has been selected and more than one same-commit context is

@@ -101,7 +101,7 @@ def _mapping(mapping_id, context_id, nodes, commit=COMMIT_A):
         "repository_id": "orders", "target_commit": commit, "document_type": "flow", "title": mapping_id, "requirement": "close order", "summary": "close flow",
         "preconditions": [], "trigger": {"type": "event"}, "state_changes": [], "data_changes": [], "side_effects": [],
         "nodes": [{"node_id": nodes[0], "step_ids": [steps[0]["step_id"]]}, {"node_id": nodes[-1], "step_ids": [steps[1]["step_id"]]}],
-        "edges": [], "evidence_refs": [f"ev-{nodes[0]}", f"ev-{nodes[-1]}"], "status": "candidate", "source": "ai_inferred", "created_at": "2026-01-01", "updated_at": "2026-01-01", "steps": steps,
+        "edges": [], "evidence_refs": [f"ev-{nodes[0]}", f"ev-{nodes[-1]}"], "status": "accepted", "source": "ai_inferred", "created_at": "2026-01-01", "updated_at": "2026-01-01", "steps": steps,
     }
 
 
@@ -119,6 +119,8 @@ def seed_query_data(store):
     mappings = [_mapping("mapping-timeout-close", "unpaid-order-timeout", ["timeout-handler-a", "close-if-unpaid"]), _mapping("mapping-manual-close", "user-manual-close", ["manual-close", "close-if-unpaid"])]
     for mapping in mappings:
         router.dispatch("business_mappings_batch_upsert", {"context": {"repository_id": "orders", "target_commit": COMMIT_A}, "mappings": [mapping], "idempotency_key": mapping["mapping_id"]})
+    store.db.execute("UPDATE biz_mapping SET status='accepted' WHERE mapping_id='mapping-timeout-close'")
+    store.db.commit()
 
 
 def test_semantic_term_search_is_commit_isolated_and_reports_source(store):

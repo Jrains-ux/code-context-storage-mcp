@@ -130,7 +130,7 @@ def test_graph_context_returns_design_aligned_subgraph(store):
     assert result["entry_node_ids"] == ["timeout-trigger"]
     assert [node["depth"] for node in result["nodes"]] == [0, 1, 2]
     assert set(result["semantic_summary"]) == {"observed_triggers", "state_changes", "data_changes", "side_effects"}
-    assert result["truncation_reason"] is None
+    assert result["truncation_reason"] == "max_depth_reached"
     node_ids = {node["node_id"] for node in result["nodes"]}
     assert all(edge["from_node_id"] in node_ids and edge["to_node_id"] in node_ids for edge in result["edges"])
     assert {item["evidence_id"] for item in result["evidence"]} >= {"ev-timeout-trigger", "ev-timeout-handler", "ev-close-order"}

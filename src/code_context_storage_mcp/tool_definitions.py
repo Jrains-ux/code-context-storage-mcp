@@ -82,11 +82,17 @@ for _name in dict.fromkeys(TOOLS + CANONICAL_TOOLS):
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit"]
     elif _name == "business_mapping_list":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "context_id": {"type": "string"}, "mapping_ids": {"type": "array", "items": {"type": "string"}}, "document_type": {"type": "string"}, "snapshot_id": {"type": "string"}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "context_id": {"type": "string"}, "mapping_ids": {"type": "array", "items": {"type": "string"}}, "document_type": {"type": "string"}, "include_candidates": {"type": "boolean", "default": False}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "context_id"]
     elif _name == "semantic_term_search":
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "terms": {"type": "array", "items": {"type": "string"}}, "concept_id": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "terms"]
+    elif _name == "search_nodes":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "query_text": {"type": "string", "minLength": 1}, "terms": {"type": "array", "items": {"type": "string"}}, "business_context": {"type": "object"}, "entry_rules": {"type": "array", "items": {"type": "object"}}, "filters": {"type": "object"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "execution_context": {"type": "object"}}
+        _required = ["repository_id", "target_commit"]
+    elif _name in {"traverse_graph", "find_paths", "analyze_impact", "code_context_get"}:
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "execution_context": {"type": "object"}, "traversal_policy": {"type": "object"}, "start_node_ids": {"type": "array", "items": {"type": "string"}}, "target_node_ids": {"type": "array", "items": {"type": "string"}}, "node_ids": {"type": "array", "items": {"type": "string"}}, "direction": {"enum": ["out", "in", "both"]}, "max_paths": {"type": "integer", "minimum": 1, "maximum": 100}}
+        _required = ["repository_id", "target_commit"]
     elif _name == "update":
         _props = _context_properties() | {"operation_id": {"type": "string"}, "baseline_commit": {"type": "string"}, "target_commit": {"type": "string"}, "changes": {"type": "array", "items": {"type": "object"}}, "scope": {"type": "object"}, "config_version": {"type": "string"}, "idempotency_key": {"type": "string"}}
         _required = ["context", "operation_id", "baseline_commit", "target_commit", "changes", "scope", "config_version"]
