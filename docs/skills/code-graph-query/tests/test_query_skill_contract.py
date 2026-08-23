@@ -20,10 +20,12 @@ def test_query_skill_uses_only_read_tools_and_requires_a_commit():
     for tool in (
         "`semantic_term_search`", "`business_directory_get`",
         "`business_context_list`", "`business_mapping_list`",
-        "`graph_context_get`", "`evidence_batch_get`",
+        "`node_batch_get`", "`graph_context_get`", "`evidence_batch_get`",
     ):
         assert tool in text
     assert "`target_commit`" in text
+    assert "`entry_node_ids`" in text
+    assert "`truncation_reason`" in text
     for forbidden in (
         "`code_facts_commit`", "`edge_batch_upsert`",
         "`node_semantic_batch_upsert`", "`business_mappings_batch_upsert`",

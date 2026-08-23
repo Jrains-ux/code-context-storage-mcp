@@ -9,7 +9,7 @@ REQUIRED = (
     "references/result-contract.md",
     "scripts/validate_skill_structure.py",
 )
-READ_TOOLS = ("semantic_term_search", "business_directory_get", "business_context_list", "business_mapping_list", "graph_context_get", "evidence_batch_get")
+READ_TOOLS = ("semantic_term_search", "business_directory_get", "business_context_list", "business_mapping_list", "node_batch_get", "graph_context_get", "evidence_batch_get")
 FORBIDDEN = ("code_facts_commit", "edge_batch_upsert", "node_semantic_batch_upsert", "business_mappings_batch_upsert")
 
 
@@ -30,4 +30,4 @@ def validate():
 
 if __name__ == "__main__":
     validate()
-    print("code-graph-query structure valid (5 required files)")
+    print("code-graph-query structure valid")

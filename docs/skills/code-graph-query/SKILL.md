@@ -12,7 +12,7 @@ stored business context, semantic terms, graph relations, and evidence. The skil
 read-only. It never opens SQLite, reads working-tree source, or calls a persistence
 tool. Its only permitted MCP tools are `business_directory_get`,
 `business_context_list`, `business_mapping_list`, `semantic_term_search`,
-`graph_context_get`, and `evidence_batch_get`.
+`node_batch_get`, `graph_context_get`, and `evidence_batch_get`.
 
 ## Input
 
@@ -62,8 +62,12 @@ candidate structures, not confirmed business facts.
 - Collect and de-duplicate Evidence IDs from Nodes, Edges, and Mapping steps, then
   call `evidence_batch_get` with `include_snippet=false`. Never read source files to
   fill a missing Evidence record.
+- `graph_context_get` returns a version-bound temporary subgraph. Preserve its
+  `entry_node_ids`, `missing_start_node_ids`, per-Node `depth`, `semantic_summary`,
+  `truncated`, and `truncation_reason` exactly as returned.
 - Preserve `candidate`, `accepted`, and `ai_inferred` exactly as returned. Always
-  expose `truncated` and limitations.
+  expose `truncated` and limitations. Candidate or `ai_inferred` records never
+  become confirmed business facts automatically.
 
 ## Required Resources
 
