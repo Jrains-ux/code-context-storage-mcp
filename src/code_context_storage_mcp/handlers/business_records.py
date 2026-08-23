@@ -28,13 +28,12 @@ class BusinessRecordsHandler(Handler):
 
     def list_contexts(self, arguments):
         c = self._context(arguments); context(c)
-        contexts = self.store.business_contexts_filtered(c, arguments.get("scope_id"), arguments.get("domain_id"), arguments.get("concept_id"))
+        contexts = self.store.query_business_contexts(c, arguments.get("scope_id"), arguments.get("domain_id"), arguments.get("concept_id"))
         return {"contexts": contexts, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
 
     def list_mappings(self, arguments):
         c = self._context(arguments); context(c)
-        mappings = self.store.business_mappings(c, arguments.get("mapping_ids"))
-        mappings = [item for item in mappings if item["context_id"] == arguments["context_id"] and (not arguments.get("document_type") or item["document_type"] == arguments["document_type"])]
+        mappings = self.store.query_business_mappings(c, arguments["context_id"], arguments.get("mapping_ids"), arguments.get("document_type"))
         for mapping in mappings:
             mapping["nodes"] = [item["node_id"] if isinstance(item, dict) else item for item in mapping.get("nodes", [])]
             mapping["edges"] = [item["edge_id"] if isinstance(item, dict) else item for item in mapping.get("edges", [])]

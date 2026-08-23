@@ -21,7 +21,17 @@ for _name in TOOLS:
         _props = _context_properties() | {"semantics": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
         _required = ["context", "semantics"]
     elif _name == "graph_context_get":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "start_node_ids": {"type": "array"}, "direction": {"enum": ["out", "in", "both"]}, "depth": {"type": "integer"}, "edge_types": {"type": "array"}, "node_budget": {"type": "integer"}, "edge_budget": {"type": "integer"}, "include": {"type": "array"}}
+        _props = {
+            "repository_id": {"type": "string"}, "target_commit": {"type": "string"},
+            "start_node_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+            "direction": {"enum": ["out", "in", "both"]},
+            "depth": {"type": "integer", "minimum": 0, "maximum": 10},
+            "edge_types": {"type": "array", "items": {"type": "string"}},
+            "node_budget": {"type": "integer", "minimum": 1, "maximum": 1000},
+            "edge_budget": {"type": "integer", "minimum": 1, "maximum": 2000},
+            "stop_sub_kinds": {"type": "array", "items": {"type": "string"}},
+            "include": {"type": "array", "items": {"enum": ["node_semantics", "evidence"]}},
+        }
         _required = ["repository_id", "target_commit", "start_node_ids"]
     elif _name == "node_batch_get":
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "file_path": {"type": "string"}}
