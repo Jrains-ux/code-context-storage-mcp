@@ -8,6 +8,7 @@ class ValidationError(ValueError):
 ANALYSIS_RUN_STATUSES = {"pending", "running", "completed", "failed", "cancelled"}
 SNAPSHOT_STATUSES = {"staging", "published", "superseded", "rejected"}
 ARTIFACT_STATUSES = {"pending", "completed", "failed", "unresolved"}
+EVIDENCE_TYPES = {"source_range", "call_site", "config_range", "doc_range"}
 
 def validate_analysis_run_status(status):
     if status not in ANALYSIS_RUN_STATUSES:
@@ -40,13 +41,34 @@ def validate_evidence(e, ctx):
     required=("evidence_id","repository_id","evidence_type","source_revision","extractor")
     miss=[k for k in required if not e.get(k)]
     if miss: raise ValidationError("missing evidence fields: "+", ".join(miss))
+    if e["evidence_type"] not in EVIDENCE_TYPES: raise ValidationError("invalid evidence_type")
     if e["repository_id"] != ctx["repository_id"] or e["source_revision"] != ctx["target_commit"]:
         raise ValidationError("evidence version context mismatch", "version_mismatch")
+    if any(e.get(key) in (None, "") for key in ("file_path", "start_line", "end_line")):
+        raise ValidationError("evidence range fields required: file_path, start_line, end_line")
+    if e["evidence_type"] == "call_site" and any(not e.get(key) for key in ("from_node_id", "to_node_id")):
+        raise ValidationError("call_site endpoint fields required: from_node_id, to_node_id")
     if e.get("start_line") is not None and e.get("end_line") is not None and e["start_line"] > e["end_line"]:
         raise ValidationError("invalid evidence range")
     if e.get("snippet") is not None and e.get("snippet_hash"):
         h=hashlib.sha256(e["snippet"].encode()).hexdigest()
         if h != e["snippet_hash"]: raise ValidationError("snippet_hash mismatch")
+
+def validate_evidence_refs(refs, evidence_by_id, ctx, field="evidence_refs"):
+    refs = tuple(refs or ())
+    missing = sorted(set(refs) - set(evidence_by_id))
+    if missing: raise ValidationError(f"{field} must be closed", "not_found", {"missing": missing})
+    for evidence_id in refs:
+        evidence = evidence_by_id[evidence_id]
+        if evidence["repository_id"] != ctx["repository_id"] or evidence["source_revision"] != ctx["target_commit"]:
+            raise ValidationError(f"{field} version context mismatch", "version_mismatch")
+
+def validate_semantic_confirmation(arguments, current, evidence_by_id, ctx):
+    if not arguments.get("confirmed_by"): raise ValidationError("confirmed_by is required")
+    if arguments.get("expected_version") != current["version"]: raise ValidationError("semantic version conflict", "version_conflict", retryable=True)
+    if current["status"] != "candidate": raise ValidationError("only candidate semantic can be confirmed")
+    if current["stale"]: raise ValidationError("stale semantic cannot be confirmed")
+    validate_evidence_refs(current["evidence_refs"], evidence_by_id, ctx)
 
 def validate_node(n, ctx):
     required=("node_id","repository_id","kind","name","qualified_name","file_path","start_line","end_line","language","payload","evidence_refs")

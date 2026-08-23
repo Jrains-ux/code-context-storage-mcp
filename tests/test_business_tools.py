@@ -6,7 +6,7 @@ from code_context_storage_mcp.validators import ValidationError
 
 def payload():
     context={"repository_id":"r","target_commit":"c"}
-    evidence={"evidence_id":"ev","repository_id":"r","evidence_type":"source","source_revision":"c","extractor":"test"}
+    evidence={"evidence_id":"ev","repository_id":"r","evidence_type":"source_range","file_path":"A.java","start_line":1,"end_line":2,"source_revision":"c","extractor":"test"}
     node={"node_id":"n","repository_id":"r","kind":"Behavior","sub_kind":"method","name":"run","qualified_name":"A#run","signature":"void run()","file_path":"A.java","start_line":1,"end_line":2,"language":"java","payload":{"declaring_type":"A","parameter_types":[],"return_type":"void"},"evidence_refs":["ev"],"target_commit":"c"}
     edge={"edge_id":"e","repository_id":"r","from_node_id":"n","to_node_id":"n","edge_type":"calls","call_sites":[{"file_path":"A.java","start_line":1,"end_line":1}],"semantics":{"summary":"calls","interaction_role":"call","impact":"continues"},"evidence_level":"ai_inferred","is_heuristic":True,"evidence_refs":["ev"],"status":"active","stale":False,"target_commit":"c"}
     common={"repository_id":"r","target_commit":"c","status":"candidate","source":"ai_inferred","evidence_refs":["ev"]}

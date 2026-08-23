@@ -59,7 +59,7 @@ class SyncService:
         closure_nodes = {node["node_id"] for node in graph["nodes"]}
         closure_nodes.update(node_ids)
         edge_ids = [edge["edge_id"] for edge in graph["edges"]]
-        semantic_rows = self.store.semantics(context, list(closure_nodes)) if closure_nodes else []
+        semantic_rows = self.store.semantics(context, list(closure_nodes), include_stale=True) if closure_nodes else []
         semantic_ids = [row["semantic_id"] for row in semantic_rows]
         evidence_ids = []
         for row in nodes + graph["nodes"] + graph["edges"] + semantic_rows:

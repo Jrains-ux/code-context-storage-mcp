@@ -11,6 +11,7 @@ EXPECTED_TOOLS = {
     "edge_batch_upsert",
     "node_semantic_validate",
     "node_semantic_batch_upsert",
+    "semantic_confirm",
     "semantic_fts_rebuild",
     "node_batch_get",
     "evidence_batch_get",

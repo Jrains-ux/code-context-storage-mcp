@@ -76,3 +76,22 @@ def test_search_never_returns_another_target_commit(store):
     assert [
         row["semantic_id"] for row in index.search("repo", "commit-a", "payment")
     ] == ["s-a"]
+
+
+def test_default_semantic_rebuild_excludes_candidate(store):
+    records = [
+        semantic("candidate", "n-candidate", "payment", "repo", "commit-a"),
+        semantic("accepted", "n-accepted", "payment", "repo", "commit-a"),
+    ]
+    records[0]["status"] = "candidate"
+    save_semantics(store, records)
+    rebuilt = SemanticIndex(store).rebuild("repo", "commit-a")
+    assert rebuilt["indexed_semantics"] == 1
+    assert [row["semantic_id"] for row in SemanticIndex(store).search("repo", "commit-a", "payment")] == ["accepted"]
+
+
+def test_stale_accepted_semantic_is_not_indexed(store):
+    record = semantic("stale", "n-stale", "payment", "repo", "commit-a")
+    record["stale"] = 1
+    save_semantics(store, [record])
+    assert SemanticIndex(store).rebuild("repo", "commit-a")["indexed_semantics"] == 0

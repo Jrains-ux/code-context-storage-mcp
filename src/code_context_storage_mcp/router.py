@@ -21,6 +21,7 @@ class ToolRouter:
             "edge_batch_upsert": self.code_facts.upsert_edges,
             "node_semantic_validate": self.code_facts.validate_semantics,
             "node_semantic_batch_upsert": self.code_facts.upsert_semantics,
+            "semantic_confirm": self.code_facts.confirm_semantics,
             "semantic_fts_rebuild": self.graph_reads.rebuild_semantic_index,
             "node_batch_get": self.graph_reads.get_nodes,
             "evidence_batch_get": self.graph_reads.get_evidence,

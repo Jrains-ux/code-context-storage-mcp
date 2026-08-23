@@ -9,7 +9,9 @@ ROOT=Path(__file__).resolve().parents[2]
 class Store:
  def __init__(self,database):
   Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
-  for migration in sorted((ROOT/'migrations').glob('*.sql')): self.db.executescript(migration.read_text(encoding='utf-8'))
+  for migration in sorted((ROOT/'migrations').glob('*.sql')):
+   if migration.name == '005_semantic_lifecycle.sql' and 'stale' in {row[1] for row in self.db.execute('PRAGMA table_info(node_semantic)')}: continue
+   self.db.executescript(migration.read_text(encoding='utf-8'))
   self.db.commit()
  def close(self): self.db.close()
  enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
@@ -73,13 +75,15 @@ class Store:
  def rebuild_fts(self,repository_id,target_commit,include_statuses=None):
   return self.semantic_term_rebuild(repository_id, target_commit, include_statuses)
  def semantic_term_rebuild(self,repository_id,target_commit,include_statuses=None):
-  statuses=tuple(include_statuses or ('candidate','accepted'))
+  statuses=tuple(include_statuses or ('accepted',))
   if not statuses: raise ValueError('include_statuses must not be empty')
   placeholders=','.join('?'*len(statuses))
   with self.db:
    before=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
    self.db.execute('DELETE FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit))
-   rows=self.db.execute(f'SELECT business_terms_json,node_id,semantic_id,status,semantic_source FROM node_semantic WHERE repository_id=? AND target_commit=? AND status IN ({placeholders})',(repository_id,target_commit,*statuses))
+   rows=self.db.execute(f'''SELECT s.business_terms_json,s.node_id,s.semantic_id,s.status,s.semantic_source
+     FROM node_semantic s JOIN node n ON n.node_id=s.node_id
+     WHERE s.repository_id=? AND s.target_commit=? AND s.status IN ({placeholders}) AND s.stale=0 AND n.stale=0''',(repository_id,target_commit,*statuses))
    entries=[]
    for row in rows:
     for term in json.loads(row[0]):
@@ -88,13 +92,13 @@ class Store:
      entries.append((repository_id,target_commit,normalized,term.get('concept_id'),row[1],row[2],row[3],row[4]))
    self.db.executemany('INSERT OR IGNORE INTO semantic_term_index (repository_id,target_commit,normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source) VALUES (?,?,?,?,?,?,?,?)',entries)
    after=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
-  return {'indexed_semantics':len({entry[5] for entry in entries}),'indexed_terms':len({entry[2] for entry in entries}),'indexed_entries':after,'removed_entries':max(0,before-after),'removed_stale_entries':max(0,before-after)}
+  return {'indexed_semantics':len({entry[5] for entry in entries}),'indexed_terms':len({entry[2] for entry in entries}),'indexed_entries':after,'removed_entries':max(0,before-after)}
  def semantic_term_search(self,repository_id,target_commit,term,limit=20):
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,target_commit,'%'+term+'%',limit))
   return [dict(row) for row in rows]
  def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=None,limit=20):
   terms=[term.strip().lower() for term in terms if isinstance(term,str) and term.strip()]
-  statuses=tuple(statuses or ('candidate','accepted'))
+  statuses=tuple(statuses or ('accepted',))
   if not terms or not statuses:return []
   status_marks=','.join('?'*len(statuses)); clauses=['repository_id=?','target_commit=?',f'semantic_status IN ({status_marks})']; base=[c['repository_id'],c['target_commit'],*statuses]
   if concept_id: clauses.append('concept_id=?'); base.append(concept_id)
@@ -102,12 +106,17 @@ class Store:
    clauses.append(f"node_id IN ({','.join('?'*len(node_ids))})"); base.extend(node_ids)
   result=[]; seen=set()
   for term in terms:
-   query='SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE '+' AND '.join(clauses)+' AND normalized_term LIKE ? ORDER BY normalized_term,node_id,semantic_id'
-   for row in self.db.execute(query,[*base,'%'+term+'%']):
-    item=dict(row); key=(item['node_id'],item['semantic_id'])
-    if key in seen: continue
-    seen.add(key); item['query_term']=term; result.append(item)
-    if len(result)>=limit:return result
+   query='''SELECT s.business_terms_json,s.node_id,s.semantic_id,s.status,s.semantic_source
+     FROM node_semantic s JOIN node n ON n.node_id=s.node_id
+     WHERE s.repository_id=? AND s.target_commit=? AND s.status IN (''' + status_marks + ''') AND s.stale=0 AND n.stale=0'''
+   for row in self.db.execute(query,[c['repository_id'],c['target_commit'],*statuses]):
+    for entry in json.loads(row[0]):
+     normalized=(entry.get('normalized_term') or entry.get('term') or '').strip().lower()
+     if term not in normalized or (concept_id and entry.get('concept_id') != concept_id) or (node_ids and row[1] not in node_ids): continue
+     item={'normalized_term':normalized,'concept_id':entry.get('concept_id'),'node_id':row[1],'semantic_id':row[2],'semantic_status':row[3],'semantic_source':row[4]}; key=(item['node_id'],item['semantic_id'])
+     if key in seen: continue
+     seen.add(key); item['query_term']=term; result.append(item)
+     if len(result)>=limit:return result
   return result
  def search(self,repository_id,term,limit=20):
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,'%'+term+'%',limit))
@@ -248,7 +257,7 @@ class Store:
     self.db.execute(f"UPDATE node SET stale=1,stale_reason=? WHERE node_id IN ({nm})",[event['reason'],*node_ids])
     if edge_ids:
      em=','.join('?'*len(edge_ids)); self.db.execute(f"UPDATE edge SET stale=1,stale_reason=? WHERE edge_id IN ({em})",[event['reason'],*edge_ids])
-    self.db.execute(f"UPDATE node_semantic SET status='stale',stale_reason=? WHERE repository_id=? AND target_commit=? AND node_id IN ({nm})",[event['reason'],event['repository_id'],event['target_commit'],*node_ids])
+    self.db.execute(f"UPDATE node_semantic SET stale=1,stale_reason=? WHERE repository_id=? AND target_commit=? AND node_id IN ({nm})",[event['reason'],event['repository_id'],event['target_commit'],*node_ids])
   mappings=[]
   for row in self.db.execute('SELECT mapping_id,nodes_json,edges_json FROM biz_mapping WHERE repository_id=? AND target_commit=?',(event['repository_id'],event['target_commit'])):
    mapping_nodes={item if isinstance(item,str) else item.get('node_id') for item in json.loads(row[1])}
@@ -370,8 +379,23 @@ class Store:
    mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
    for step in mapping['steps']:step['order']=step.pop('step_order')
   return mappings
- def semantics(self,c,ids):
-  q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+ def semantics(self,c,ids,include_stale=False):
+  if not ids:return []
+  active=" AND status='accepted' AND stale=0" if not include_stale else ""
+  q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))}){active}"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+ def semantic_by_id(self,c,semantic_id):
+  from .validators import ValidationError
+  row=self.db.execute('SELECT * FROM node_semantic WHERE semantic_id=? AND repository_id=? AND target_commit=?',(semantic_id,c['repository_id'],c['target_commit'])).fetchone()
+  if row is None: raise ValidationError('semantic not found','not_found')
+  return self.dec(row)
+ def confirm_semantic(self,c,semantic_id,confirmed_by,expected_version):
+  from .validators import ValidationError
+  with self.db:
+   cursor=self.db.execute("UPDATE node_semantic SET status='accepted',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP,version=version+1 WHERE semantic_id=? AND repository_id=? AND target_commit=? AND status='candidate' AND stale=0 AND version=?",(confirmed_by,semantic_id,c['repository_id'],c['target_commit'],expected_version))
+   if cursor.rowcount != 1: raise ValidationError('semantic version conflict','version_conflict',retryable=True)
+   result=self.semantic_by_id(c,semantic_id)
+   self.semantic_term_rebuild(c['repository_id'],c['target_commit'])
+  return result
  def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
  def graph(self,c,seeds,direction='out',depth=1,edge_types=None,node_budget=100,edge_budget=200,stop_sub_kinds=None):
   seed_order=list(dict.fromkeys(seeds)); placeholders=','.join('?'*len(seed_order))

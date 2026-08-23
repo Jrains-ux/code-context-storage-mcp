@@ -20,6 +20,9 @@ for _name in TOOLS:
     elif _name in {"node_semantic_validate", "node_semantic_batch_upsert"}:
         _props = _context_properties() | {"semantics": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
         _required = ["context", "semantics"]
+    elif _name == "semantic_confirm":
+        _props = _context_properties() | {"semantic_id": {"type": "string"}, "confirmed_by": {"type": "string"}, "expected_version": {"type": "integer", "minimum": 1}}
+        _required = ["context", "semantic_id", "confirmed_by", "expected_version"]
     elif _name == "graph_context_get":
         _props = {
             "repository_id": {"type": "string"}, "target_commit": {"type": "string"},

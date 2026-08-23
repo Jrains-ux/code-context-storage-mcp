@@ -67,7 +67,7 @@ class EdgeRecord(Record):
 @dataclass(frozen=True)
 class SemanticRecord(Record):
     _tuple_fields = {"business_terms", "evidence_refs"}
-    semantic_id: str; node_id: str; repository_id: str; target_commit: str; summary: str; business_terms: tuple[Any, ...]; semantic_source: str; evidence_refs: tuple[str, ...]; status: str; stale_reason: str | None = None
+    semantic_id: str; node_id: str; repository_id: str; target_commit: str; summary: str; business_terms: tuple[Any, ...]; semantic_source: str; evidence_refs: tuple[str, ...]; status: str; stale: bool = False; stale_reason: str | None = None; confirmed_by: str | None = None; confirmed_at: str | None = None; version: int = 1
 
 
 @dataclass(frozen=True)

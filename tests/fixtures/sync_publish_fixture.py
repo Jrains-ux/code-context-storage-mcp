@@ -14,7 +14,7 @@ def complete_manifest(store, operation_id, manifest_id="manifest-1"):
     if run["status"] != "completed":
         store.update_analysis_run(run["run_id"], "running", "indexing", {})
         store.update_analysis_run(run["run_id"], "completed", "validated", {})
-    evidence = {"evidence_id": "ev-1", "repository_id": repo, "evidence_type": "ast_declaration",
+    evidence = {"evidence_id": "ev-1", "repository_id": repo, "evidence_type": "source_range", "file_path": "src/App.java", "start_line": 1, "end_line": 2,
                 "source_revision": commit, "extractor": "fixture"}
     node = {"node_id": "node-1", "repository_id": repo, "kind": "Behavior", "sub_kind": "method",
             "name": "run", "qualified_name": "Fixture#run", "file_path": "new.py", "start_line": 1,
