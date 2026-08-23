@@ -3,6 +3,7 @@ from .validators import ValidationError
 from .handlers.code_facts import CodeFactsHandler
 from .handlers.graph_reads import GraphReadsHandler
 from .handlers.business_records import BusinessRecordsHandler
+from .handlers.sync import SyncHandler
 
 
 class ToolRouter:
@@ -10,6 +11,7 @@ class ToolRouter:
         self.code_facts = CodeFactsHandler(store)
         self.graph_reads = GraphReadsHandler(store)
         self.business_records = BusinessRecordsHandler(store)
+        self.sync = SyncHandler(store)
         self._mapping = {
             "code_facts_validate": self.code_facts.validate_facts,
             "code_facts_commit": lambda arguments: self.code_facts.commit(arguments),
@@ -31,6 +33,12 @@ class ToolRouter:
             "business_context_list": self.business_records.list_contexts,
             "business_mapping_list": self.business_records.list_mappings,
             "semantic_term_search": self.graph_reads.search_semantic_terms,
+            "update": self.sync.update,
+            "detect_conflicts": self.sync.detect_conflicts,
+            "check_coverage": self.sync.check_coverage,
+            "publish": self.sync.publish,
+            "job": self.sync.job,
+            "status": self.sync.status,
         }
 
     def dispatch(self, tool_name, arguments):

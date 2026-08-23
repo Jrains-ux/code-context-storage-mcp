@@ -25,6 +25,12 @@ EXPECTED_TOOLS = {
     "business_context_list",
     "business_mapping_list",
     "semantic_term_search",
+    "update",
+    "detect_conflicts",
+    "check_coverage",
+    "publish",
+    "job",
+    "status",
 }
 
 

@@ -51,9 +51,21 @@ Every query must provide the complete `target_commit` together with
 `repository_id`. When more than one business Context matches, the Skill asks the
 user to select one before searching terms or traversing the graph. Candidate
 Context, Mapping, and Semantic records remain explicitly candidate data and are
+<<<<<<< HEAD
 never presented as confirmed business conclusions. `graph_context_get` returns a
 version-bound temporary subgraph, including entry IDs, per-node depth, semantic
 summary, evidence, and truncation reason; it is not a persistent business Mapping
 or a `traverse_graph` alias. The Skill uses the business/context/mapping/semantic
 read tools, `node_batch_get`, `graph_context_get`, and `evidence_batch_get` only.
 It never calls write tools or opens SQLite directly.
+
+## Code Graph Sync
+
+The `code-graph-sync` Skill orchestrates the versioned Sync control plane through
+`update`, `detect_conflicts`, `check_coverage`, `publish`, `job`, and `status`.
+It receives a source-analysis change manifest and never runs Git, reads the working
+tree, or accesses SQLite directly. The MCP server validates version context,
+persists the operation and A/M/D/R changes, performs read-only conflict and
+coverage checks, and records immutable snapshot metadata after the gates pass.
+`operation_id`, `repository_id`, `target_commit`, `truncated`, structured errors,
+and retryability are preserved in control-plane responses.
