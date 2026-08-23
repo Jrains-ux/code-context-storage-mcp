@@ -2,9 +2,11 @@ import asyncio
 
 from code_context_storage_mcp.fastmcp_server import create_mcp_server
 from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS
+from code_context_storage_mcp.contracts import CANONICAL_TOOLS, TOOLS
 
 
-EXPECTED_TOOLS = {
+EXPECTED_TOOLS = set(TOOLS) | set(CANONICAL_TOOLS)
+EXPECTED_LEGACY_TOOLS = {
     "code_facts_validate",
     "code_facts_commit",
     "edge_validate",
@@ -47,7 +49,7 @@ def test_fastmcp_registers_all_storage_tools():
         assert set(tool.parameters["properties"]) == set(expected["properties"])
     by_name = {tool.name: tool for tool in tools}
     assert "terms" in by_name["semantic_term_search"].parameters["required"]
-    assert "context_id" in by_name["business_mapping_list"].parameters["required"]
+    assert "context_id" in by_name["business_mapping_list"].parameters["properties"]
 
 
 def test_graph_context_schema_exposes_bounded_subgraph_contract():

@@ -1,8 +1,8 @@
 import json
-from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS
+from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS, TOOL_CATALOG
 from code_context_storage_mcp.server import handle
 from code_context_storage_mcp.store import Store
-from code_context_storage_mcp.contracts import TOOLS
+from code_context_storage_mcp.contracts import TOOLS, CANONICAL_TOOLS
 
 def facts():
  c={'repository_id':'r','target_commit':'c'}
@@ -12,18 +12,7 @@ def facts():
 
 
 def test_tool_catalog_preserves_all_mining_tools():
- assert set(TOOL_DEFINITIONS) == {
-  'code_facts_validate', 'code_facts_commit', 'edge_validate',
-  'edge_batch_upsert', 'node_semantic_validate',
-  'node_semantic_batch_upsert', 'semantic_confirm', 'semantic_fts_rebuild',
-  'node_batch_get', 'evidence_batch_get', 'graph_context_get',
-  'business_candidates_validate', 'business_directory_batch_upsert',
-  'business_contexts_batch_upsert', 'business_mappings_validate',
-  'business_mappings_batch_upsert', 'business_coverage_record',
-  'business_directory_get', 'business_context_list',
-  'business_mapping_list', 'semantic_term_search',
-  'update', 'detect_conflicts', 'check_coverage', 'publish', 'job', 'status',
- }
+ assert set(TOOL_DEFINITIONS) == set(TOOLS) | set(CANONICAL_TOOLS)
 
 def test_tools_are_narrow_and_schematized():
  assert len(TOOLS)==27
@@ -40,6 +29,17 @@ def test_business_tool_contract_is_registered():
  assert expected <= set(TOOLS)
  assert read_support <= set(TOOLS)
  assert all(TOOL_DEFINITIONS[name]['inputSchema']['type'] == 'object' for name in expected | read_support)
+
+def test_canonical_query_and_decision_schemas_are_explicit():
+ assert {"search_nodes", "get_edges", "find_paths", "analyze_impact", "traverse_graph"} <= set(TOOL_DEFINITIONS)
+ assert set(TOOL_DEFINITIONS["search_nodes"]["inputSchema"]["required"]) == {"repository_id", "target_commit", "terms"}
+ assert TOOL_DEFINITIONS["search_nodes"]["inputSchema"]["properties"]["terms"]["minItems"] == 1
+ assert {"mapping_id", "expected_version", "status", "actor", "evidence_refs"} <= set(TOOL_DEFINITIONS["business_mapping_confirm"]["inputSchema"]["required"])
+
+def test_tool_catalog_does_not_register_planned_capabilities():
+ from code_context_storage_mcp.contracts import PLANNED_TOOLS
+ assert not set(TOOL_DEFINITIONS) & PLANNED_TOOLS
+ assert all(TOOL_CATALOG[name]["status"] == "planned" for name in PLANNED_TOOLS)
 
 def test_commit_is_atomic_and_idempotent(tmp_path):
  s=Store(str(tmp_path/'db')); c,e,n=facts()

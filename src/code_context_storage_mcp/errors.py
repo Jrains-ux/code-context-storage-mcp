@@ -31,12 +31,12 @@ class CASVersionMismatchError(DomainError):
 
 
 class UnknownMethodError(ValidationError):
-    code = "method_not_found"
+    code = "UNKNOWN_TOOL"
     retryable = False
     details = {}
 
     def __init__(self, method):
-        super().__init__(f"unknown tool: {method} (method not found)", "method_not_found")
+        super().__init__(f"unknown tool: {method} (method not found)", "UNKNOWN_TOOL")
 
 
 def serialize_domain_error(request_id, exc, execution_context=None):

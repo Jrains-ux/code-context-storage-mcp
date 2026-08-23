@@ -1,4 +1,4 @@
-from .contracts import TOOLS
+from .contracts import TOOLS, CANONICAL_TOOLS, COMPATIBILITY_ALIASES
 from .validators import ValidationError
 from .errors import UnknownMethodError
 from .handlers.code_facts import CodeFactsHandler
@@ -38,6 +38,17 @@ class ToolRouter:
             "business_context_list": self.business_records.list_contexts,
             "business_mapping_list": self.business_records.list_mappings,
             "semantic_term_search": self.graph_reads.search_semantic_terms,
+            "search_nodes": self.graph_reads.search_nodes,
+            "get_edges": self.graph_reads.get_edges,
+            "find_paths": self.graph_reads.find_paths,
+            "analyze_impact": self.graph_reads.analyze_impact,
+            "traverse_graph": self.graph_reads.traverse_graph,
+            "evidence_get": self.graph_reads.get_evidence,
+            "business_mapping_search": self.business_records.mapping_search,
+            "business_mapping_get": self.business_records.mapping_get,
+            "business_mapping_expand": self.business_records.mapping_expand,
+            "business_mapping_reverse": self.business_records.mapping_reverse,
+            "business_mapping_confirm": self.business_records.mapping_confirm,
             "update": self.sync_service.update,
             "detect_conflicts": lambda arguments: self.sync_service.detect_conflicts(arguments["operation_id"], arguments["context"]),
             "check_coverage": self.sync_service.check_coverage,
@@ -48,6 +59,7 @@ class ToolRouter:
         self._mapping.update({name: lambda arguments, operation=name: unsupported_result(operation) for name in ("snapshot_list", "snapshot_switch", "snapshot_delete", "stale_mapping_cleanup", "health_check", "export_json", "export_csv")})
 
     def dispatch(self, tool_name, arguments):
-        if tool_name not in TOOLS or tool_name not in self._mapping:
+        resolved = COMPATIBILITY_ALIASES.get(tool_name, tool_name)
+        if resolved not in self._mapping or (tool_name not in TOOLS and tool_name not in CANONICAL_TOOLS):
             raise UnknownMethodError(tool_name)
-        return self._mapping[tool_name](arguments)
+        return self._mapping[resolved](arguments)

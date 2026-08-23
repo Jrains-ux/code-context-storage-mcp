@@ -1,4 +1,4 @@
-from .contracts import TOOLS
+from .contracts import CANONICAL_TOOLS, IMPLEMENTED_CANONICAL_TOOLS, PLANNED_TOOLS, TOOLS
 
 
 def _context_properties():
@@ -10,7 +10,7 @@ def _definition(name, required, properties):
 
 
 TOOL_DEFINITIONS = {}
-for _name in TOOLS:
+for _name in dict.fromkeys(TOOLS + CANONICAL_TOOLS):
     if _name in {"code_facts_validate", "code_facts_commit"}:
         _props = _context_properties() | {"nodes": {"type": "array", "items": {"type": "object"}}, "evidence": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
         _required = ["context"]
@@ -37,6 +37,23 @@ for _name in TOOLS:
             "snapshot_id": {"type": "string"},
         }
         _required = ["repository_id", "target_commit", "start_node_ids"]
+    elif _name == "search_nodes":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "terms": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "snapshot_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit", "terms"]
+    elif _name == "get_edges":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "edge_ids": {"type": "array", "items": {"type": "string"}}, "from_node_ids": {"type": "array", "items": {"type": "string"}}, "to_node_ids": {"type": "array", "items": {"type": "string"}}, "edge_types": {"type": "array", "items": {"type": "string"}}, "snapshot_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit"]
+    elif _name in {"find_paths", "analyze_impact", "traverse_graph"}:
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "start_node_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "from_node_id": {"type": "string"}, "to_node_id": {"type": "string"}, "node_id": {"type": "string"}, "direction": {"enum": ["out", "in", "both"]}, "depth": {"type": "integer", "minimum": 0, "maximum": 10}, "node_budget": {"type": "integer", "minimum": 1, "maximum": 1000}, "edge_budget": {"type": "integer", "minimum": 1, "maximum": 2000}, "edge_types": {"type": "array", "items": {"type": "string"}}, "snapshot_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit"] + (["from_node_id", "to_node_id"] if _name == "find_paths" else (["node_id"] if _name == "analyze_impact" else ["start_node_ids"]))
+    elif _name == "evidence_get":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}, "snapshot_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit", "evidence_ids"]
+    elif _name in {"business_mapping_search", "business_mapping_get", "business_mapping_expand", "business_mapping_reverse", "business_mapping_confirm"}:
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "context_id": {"type": "string"}, "mapping_id": {"type": "string"}, "mapping_ids": {"type": "array", "items": {"type": "string"}}, "node_id": {"type": "string"}, "edge_id": {"type": "string"}, "statuses": {"type": "array", "items": {"enum": ["candidate", "accepted", "rejected", "stale"]}}, "accepted_only": {"type": "boolean"}, "include_candidates": {"type": "boolean"}, "max_steps": {"type": "integer", "minimum": 1, "maximum": 1000}, "status": {"enum": ["accepted", "rejected", "stale"]}, "expected_version": {"type": "integer", "minimum": 1}, "actor": {"type": "string"}, "evidence_refs": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "reason": {"type": "string"}, "snapshot_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit"]
+        if _name in {"business_mapping_get", "business_mapping_expand"}: _required.append("mapping_id")
+        if _name == "business_mapping_confirm": _required += ["mapping_id", "expected_version", "status", "actor", "evidence_refs"]
     elif _name == "node_batch_get":
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "file_path": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "node_ids"]
@@ -86,3 +103,12 @@ for _name in TOOLS:
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "evidence_ids"]
     TOOL_DEFINITIONS[_name] = _definition(_name, _required, _props)
+
+# Catalog metadata is deliberately broader than the registered MCP set. Planned
+# capabilities remain visible to review tooling without being callable.
+TOOL_CATALOG = {
+    name: {"canonical_name": name, "aliases": [], "status": "implemented" if name in IMPLEMENTED_CANONICAL_TOOLS else "planned"}
+    for name in IMPLEMENTED_CANONICAL_TOOLS | PLANNED_TOOLS
+}
+for alias, canonical in {"get_nodes": "node_batch_get", "evidence_get": "evidence_batch_get", "code_context_get": "graph_context_get"}.items():
+    TOOL_CATALOG.setdefault(canonical, {"canonical_name": canonical, "aliases": [], "status": "implemented"})["aliases"].append(alias)

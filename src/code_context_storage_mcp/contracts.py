@@ -38,6 +38,8 @@ DOMAIN_ERROR_CODES = {
     "SEMANTIC_EXPANSION_INCOMPLETE": False,
     "IDEMPOTENCY_CONFLICT": False,
     "VERSION_MISMATCH": False,
+    "CAS_CONFLICT": True,
+    "UNKNOWN_TOOL": False,
 }
 CODE_FACT_TOOLS = [
     "code_facts_validate", "code_facts_commit", "edge_validate", "edge_batch_upsert",
@@ -54,5 +56,14 @@ BUSINESS_CANDIDATE_STATUS = "candidate"
 BUSINESS_AI_SOURCE = "ai_inferred"
 QUERY_READ_TOOLS = ["business_directory_get", "business_context_list", "business_mapping_list", "semantic_term_search"]
 SYNC_TOOLS = ["update", "detect_conflicts", "check_coverage", "publish", "job", "status"]
-TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS + SYNC_TOOLS
-TOOLS += QUERY_READ_TOOLS
+CANONICAL_QUERY_TOOLS = ["search_nodes", "get_edges", "find_paths", "analyze_impact", "traverse_graph"]
+CANONICAL_BUSINESS_TOOLS = ["business_mapping_search", "business_mapping_get", "business_mapping_expand", "business_mapping_reverse", "business_mapping_confirm"]
+CANONICAL_TOOLS = CODE_FACT_TOOLS + CANONICAL_QUERY_TOOLS + CANONICAL_BUSINESS_TOOLS + SYNC_TOOLS
+IMPLEMENTED_CANONICAL_TOOLS = set(CANONICAL_TOOLS)
+PLANNED_TOOLS = {"ingest", "push", "evidence_verify", "dict_read", "dict_write", "mapping_generate", "admin_export"}
+COMPATIBILITY_ALIASES = {
+    "get_nodes": "node_batch_get",
+    "evidence_get": "evidence_batch_get",
+    "code_context_get": "graph_context_get",
+}
+TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS + SYNC_TOOLS + QUERY_READ_TOOLS

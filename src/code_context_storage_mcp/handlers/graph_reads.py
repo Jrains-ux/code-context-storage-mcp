@@ -5,6 +5,56 @@ from ..execution_context import build_execution_context, query_response
 
 
 class GraphReadsHandler(Handler):
+    def search_nodes(self, arguments):
+        repository_id, target_commit = arguments.get("repository_id"), arguments.get("target_commit")
+        terms = arguments.get("terms")
+        if not repository_id or not target_commit or not isinstance(terms, list) or not terms:
+            raise ValidationError("search_nodes requires non-empty terms")
+        limit = arguments.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValidationError("limit must be between 1 and 100")
+        snapshot = self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        normalized = list(dict.fromkeys(term.strip().lower() for term in terms if isinstance(term, str) and term.strip()))
+        rows = self.store.search_nodes(execution.query_context, normalized, limit)
+        return query_response({"nodes": rows, "matched_terms": sorted({term for row in rows for term in row.get("matched_terms", [])}), "score": sum(row.get("score", 0) for row in rows), "evidence_refs": sorted({ref for row in rows for ref in row.get("evidence_refs", [])}), "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=len(rows) >= limit, truncation_reasons=["result_limit_reached"] if len(rows) >= limit else [])
+
+    def get_edges(self, arguments):
+        repository_id, target_commit = arguments.get("repository_id"), arguments.get("target_commit")
+        if not repository_id or not target_commit: raise ValidationError("get_edges requires repository_id and target_commit")
+        snapshot = self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        rows = self.store.query_edges(execution.query_context, arguments.get("edge_ids"), arguments.get("from_node_ids"), arguments.get("to_node_ids"), arguments.get("edge_types"))
+        found = {row["edge_id"] for row in rows}; requested = arguments.get("edge_ids") or []
+        return query_response({"edges": rows, "missing_edge_ids": [item for item in requested if item not in found], "repository_id": repository_id, "target_commit": target_commit}, execution)
+
+    def find_paths(self, arguments):
+        return self._graph_operation(arguments, "find_paths")
+
+    def analyze_impact(self, arguments):
+        direction = arguments.get("direction", "both")
+        if direction not in GRAPH_DIRECTIONS: raise ValidationError("direction must be out, in, or both", "VALIDATION_ERROR")
+        return self._graph_operation(arguments, "analyze_impact")
+
+    def traverse_graph(self, arguments):
+        return self._graph_operation(arguments, "traverse_graph")
+
+    def _graph_operation(self, arguments, operation):
+        repository_id, target_commit = arguments.get("repository_id"), arguments.get("target_commit")
+        starts = arguments.get("start_node_ids") or ([arguments["from_node_id"]] if arguments.get("from_node_id") else ([arguments["node_id"]] if arguments.get("node_id") else []))
+        if not repository_id or not target_commit or not starts: raise ValidationError(f"{operation} requires a start node", "VALIDATION_ERROR")
+        depth = arguments.get("depth", 3)
+        if not isinstance(depth, int) or isinstance(depth, bool) or not 0 <= depth <= 10: raise ValidationError("depth must be between 0 and 10", "VALIDATION_ERROR")
+        snapshot = self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        graph = self.store.graph(execution.query_context, starts, arguments.get("direction", "both"), depth, arguments.get("edge_types"), arguments.get("node_budget", 100), arguments.get("edge_budget", 200))
+        if operation == "find_paths":
+            target = arguments.get("to_node_id")
+            if target:
+                graph["nodes"] = [node for node in graph["nodes"] if node["node_id"] == target or node["node_id"] in starts]
+                graph["edges"] = [edge for edge in graph["edges"] if edge["from_node_id"] in {node["node_id"] for node in graph["nodes"]} and edge["to_node_id"] in {node["node_id"] for node in graph["nodes"]}]
+            return query_response({"paths": [{"node_ids": [node["node_id"] for node in graph["nodes"]], "edge_ids": [edge["edge_id"] for edge in graph["edges"]], "length": len(graph["edges"])}], "truncated": graph["truncated"], "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=graph["truncated"], truncation_reasons=graph.get("truncation_reasons", []))
+        return query_response({"nodes": graph["nodes"], "edges": graph["edges"], "impact_direction": arguments.get("direction", "both"), "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=graph["truncated"], truncation_reasons=graph.get("truncation_reasons", []))
     def search_semantic_terms(self, arguments):
         repository_id = arguments.get("repository_id")
         target_commit = arguments.get("target_commit")

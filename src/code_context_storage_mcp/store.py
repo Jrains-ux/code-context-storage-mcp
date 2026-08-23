@@ -11,15 +11,19 @@ class Store:
   Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database, timeout=30, check_same_thread=False); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
   for migration in sorted((ROOT/'migrations').glob('*.sql')):
    if migration.name == '005_semantic_lifecycle.sql' and 'stale' in {row[1] for row in self.db.execute('PRAGMA table_info(node_semantic)')}: continue
-   if migration.name == '006_protocol_hardening.sql':
+   if migration.name in {'005_mcp_tool_lifecycle.sql', '006_protocol_hardening.sql'}:
+    table_columns = {}
+    for table in ('biz_mapping', 'snapshot_catalog', 'idempotency_request'):
+     table_columns[table] = {row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}
     columns={row[1] for row in self.db.execute('PRAGMA table_info(idempotency_request)')}
     for statement in migration.read_text(encoding='utf-8').split(';'):
      statement=statement.strip()
      if not statement: continue
      if statement.upper().startswith('ALTER TABLE'):
+      table=statement.split()[2]
       column=statement.split('ADD COLUMN', 1)[1].strip().split()[0]
-      if column in columns: continue
-      columns.add(column)
+      if column in table_columns.get(table, columns): continue
+      table_columns.setdefault(table, columns).add(column)
      self.db.execute(statement)
    else:
     self.db.executescript(migration.read_text(encoding='utf-8'))
@@ -317,6 +321,17 @@ class Store:
  def active_snapshot(self,repository_id):
   row=self.db.execute('SELECT * FROM active_snapshot WHERE repository_id=?',(repository_id,)).fetchone()
   return self.dec(row) if row else None
+ def get_active_snapshot(self,repository_id):
+  row=self.db.execute('SELECT a.repository_id,a.snapshot_id,a.version,s.status,s.target_commit,s.parent_snapshot_id FROM sync_active_snapshot a JOIN snapshot_catalog s ON s.snapshot_id=a.snapshot_id WHERE a.repository_id=?',(repository_id,)).fetchone()
+  return self.dec(row) if row else self.active_snapshot(repository_id)
+ def create_staging_snapshot(self,operation,gate,parent_snapshot_id=None):
+  import uuid
+  snapshot_id='snapshot-'+uuid.uuid4().hex
+  with self.db:
+   self._insert('snapshot_catalog',{'snapshot_id':snapshot_id,'manifest_id':gate.get('manifest_id',operation.get('manifest_id','')),'operation_id':operation['operation_id'],'repository_id':operation['repository_id'],'target_commit':operation['target_commit'],'status':'staging','parent_snapshot_id':parent_snapshot_id,'artifact_hash':gate.get('artifact_hash',''),'metadata':gate},'snapshot_id')
+  return self.snapshot_catalog(snapshot_id)
+ def restore_snapshot(self,repository_id,snapshot_id,expected_active_snapshot_id=None):
+  return self.publish_snapshot(snapshot_id,repository_id,expected_active_snapshot_id)
  def resolve_published_snapshot(self, repository_id, target_commit=None, snapshot_id=None):
   from .errors import SnapshotNotPublishedError, VersionMismatchError
   selected_id = snapshot_id or ((self.active_snapshot(repository_id) or {}).get('snapshot_id'))
@@ -356,6 +371,8 @@ class Store:
     self.db.execute("UPDATE snapshot_catalog SET status='superseded' WHERE snapshot_id=? AND status='published'",(current_id,))
    self.db.execute('''INSERT INTO active_snapshot(repository_id,snapshot_id,version) VALUES (?,?,?)
     ON CONFLICT(repository_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(repository_id,snapshot_id,version))
+   self.db.execute('''INSERT INTO sync_active_snapshot(repository_id,snapshot_id,version) VALUES (?,?,?)
+    ON CONFLICT(repository_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(repository_id,snapshot_id,version))
    return self.snapshot_catalog(snapshot_id) | {'version':version}
  def claim_idempotency(self, tool_name, repository_id, target_commit, client_key, payload_sha256, owner_id):
   key=(tool_name, repository_id, target_commit, client_key)
@@ -386,6 +403,15 @@ class Store:
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
   if file_path:q+=' AND file_path=?'; a.append(file_path)
   return [self.dec(r) for r in self.db.execute(q,a)]
+ def search_nodes(self,c,terms,limit=20):
+  rows=[self.dec(r) for r in self.db.execute('SELECT * FROM node WHERE repository_id=? AND target_commit=? ORDER BY node_id',(c['repository_id'],c['target_commit']))]
+  matches=[]
+  for row in rows:
+   hay=' '.join(str(row.get(key,'')) for key in ('node_id','name','qualified_name','file_path')).lower()
+   hit=[term for term in terms if term in hay]
+   if hit:
+    row['matched_terms']=hit; row['score']=len(set(hit)); matches.append(row)
+  return sorted(matches,key=lambda item:(-item['score'],item['node_id']))[:limit]
  def edges(self,c,ids=None):
   q='SELECT * FROM edge WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND edge_id IN ({','.join('?'*len(ids))})"; a+=ids
@@ -402,6 +428,12 @@ class Store:
   if not ids: return []
   marks=','.join('?'*len(ids))
   return [self.dec(row) for row in self.db.execute(f'SELECT * FROM edge WHERE repository_id=? AND target_commit=? AND edge_id IN ({marks})',[c['repository_id'],c['target_commit'],*ids])]
+ def query_edges(self,c,edge_ids=None,from_node_ids=None,to_node_ids=None,edge_types=None):
+  clauses=['repository_id=?','target_commit=?']; args=[c['repository_id'],c['target_commit']]
+  for values,column in ((edge_ids,'edge_id'),(from_node_ids,'from_node_id'),(to_node_ids,'to_node_id'),(edge_types,'edge_type')):
+   if values:
+    clauses.append(f"{column} IN ({','.join('?'*len(values))})"); args.extend(values)
+  return [self.dec(row) for row in self.db.execute('SELECT * FROM edge WHERE '+' AND '.join(clauses)+' ORDER BY edge_id',args)]
  def business_directory(self,c):
   def rows(table):return [self.dec(row) for row in self.db.execute(f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
   return {'scopes':rows('business_scope'),'domains':rows('business_domain'),'concepts':rows('business_concept')}
@@ -438,6 +470,33 @@ class Store:
    mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
    for step in mapping['steps']:step['order']=step.pop('step_order')
   return mappings
+ def query_business_mappings_by_status(self,c,context_id=None,mapping_ids=None,statuses=None,accepted_only=False):
+  clauses=['repository_id=?','target_commit=?']; args=[c['repository_id'],c['target_commit']]
+  if context_id: clauses.append('context_id=?'); args.append(context_id)
+  if mapping_ids: clauses.append(f"mapping_id IN ({','.join('?'*len(mapping_ids))})"); args.extend(mapping_ids)
+  if accepted_only: statuses=('accepted',)
+  if statuses:
+   clauses.append(f"decision_status IN ({','.join('?'*len(statuses))})"); args.extend(statuses)
+  rows=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping WHERE '+' AND '.join(clauses)+' ORDER BY mapping_id',args)]
+  for mapping in rows:
+   mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
+   for step in mapping['steps']: step['order']=step.pop('step_order')
+  return rows
+ def confirm_business_mapping(self,mapping_id,expected_version,status,actor,evidence_refs,reason):
+  from .validators import ValidationError
+  if status not in {'accepted','rejected','stale'}: raise ValidationError('invalid mapping decision status','VALIDATION_ERROR')
+  if not actor or not evidence_refs: raise ValidationError('actor and evidence_refs are required','VALIDATION_ERROR')
+  row=self.db.execute('SELECT * FROM biz_mapping WHERE mapping_id=?',(mapping_id,)).fetchone()
+  if row is None: raise ValidationError('mapping not found','not_found')
+  old=self.dec(row); current=old.get('decision_status') or old.get('status')
+  allowed={'candidate':{'accepted','rejected'},'accepted':{'stale'},'rejected':set(),'stale':set()}
+  if status not in allowed.get(current,set()): raise ValidationError('invalid mapping state transition','INVALID_STATE')
+  with self.db:
+   cur=self.db.execute('''UPDATE biz_mapping SET decision_status=?,status=?,version=version+1,confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP,decision_reason=?,decision_evidence_refs_json=?,updated_at=CURRENT_TIMESTAMP
+     WHERE mapping_id=? AND version=?''',(status,status,actor,reason,self.enc(evidence_refs),mapping_id,expected_version))
+   if cur.rowcount != 1: raise ValidationError('mapping version conflict','CAS_CONFLICT',retryable=True)
+  updated=self.dec(self.db.execute('SELECT * FROM biz_mapping WHERE mapping_id=?',(mapping_id,)).fetchone())
+  return {'mapping_id':mapping_id,'old_version':expected_version,'new_version':updated['version'],'status':status,'cas':True}
  def business_context_exists_outside_context(self,c,context_id):
   row=self.db.execute('SELECT 1 FROM business_context WHERE repository_id=? AND context_id=? AND target_commit<>? LIMIT 1',(c['repository_id'],context_id,c['target_commit'])).fetchone()
   return row is not None

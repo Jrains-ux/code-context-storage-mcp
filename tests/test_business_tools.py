@@ -74,3 +74,16 @@ def test_business_mapping_rejects_non_derived_top_level_indexes(tmp_path):
     mapping['nodes']=[]
     with pytest.raises(ValidationError,match='derived indexes'):
         handle(store,'business_mappings_validate',{'context':context,'mappings':[mapping]})
+
+def test_business_mapping_confirmation_uses_versioned_decision_cas(tmp_path):
+    store=Store(str(tmp_path/'db.sqlite'));context,evidence,node,edge,directory,contexts,mapping,_=payload()
+    handle(store,'code_facts_commit',{'context':context,'nodes':[node],'evidence':[evidence]})
+    handle(store,'edge_batch_upsert',{'context':context,'edges':[edge]})
+    handle(store,'business_directory_batch_upsert',{'context':context,**directory})
+    handle(store,'business_contexts_batch_upsert',{'context':context,'contexts':contexts})
+    handle(store,'business_mappings_batch_upsert',{'context':context,'mappings':[mapping]})
+    confirmed=handle(store,'business_mapping_confirm',{'repository_id':'r','target_commit':'c','mapping_id':'m','expected_version':1,'status':'accepted','actor':'reviewer','evidence_refs':['ev'],'reason':'verified'})
+    assert confirmed['old_version']==1 and confirmed['new_version']==2 and confirmed['status']=='accepted'
+    with pytest.raises(ValidationError) as exc:
+        handle(store,'business_mapping_confirm',{'repository_id':'r','target_commit':'c','mapping_id':'m','expected_version':1,'status':'stale','actor':'reviewer','evidence_refs':['ev'],'reason':'stale'})
+    assert exc.value.code == 'CAS_CONFLICT'
