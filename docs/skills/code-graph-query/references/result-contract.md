@@ -13,7 +13,18 @@ Every result includes:
   "context": {"context_id": "unpaid-order-timeout", "source": "candidate"},
   "mapping_ids": ["mapping-timeout-close"],
   "matches": [{"node_id": "close-if-unpaid", "retrieval_stage": "initial", "semantic_status": "candidate"}],
-  "graph": {"nodes": [], "edges": []},
+  "graph": {
+    "entry_node_ids": ["timeout-trigger"],
+    "missing_start_node_ids": [],
+    "nodes": [{"node_id": "timeout-trigger", "depth": 0}],
+    "edges": [],
+    "semantic_summary": {
+      "observed_triggers": [], "state_changes": [],
+      "data_changes": [], "side_effects": []
+    },
+    "truncated": false,
+    "truncation_reason": null
+  },
   "evidence": [],
   "truncated": false,
   "limitations": ["business context and mapping are candidate records"]
@@ -30,3 +41,6 @@ invalid input or an MCP failure.
 `truncated=true` is an independent condition and never replaces the main status.
 Evidence contains only objects returned by MCP. Missing IDs are listed in
 limitations, and missing snippets are not reconstructed from source.
+
+`graph_context_get` is a read-only, version-bound temporary subgraph operation.
+It does not persist a Query session or modify business Mapping records.

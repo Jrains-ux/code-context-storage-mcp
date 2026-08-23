@@ -43,6 +43,17 @@ def test_fastmcp_registers_all_storage_tools():
     assert "context_id" in by_name["business_mapping_list"].parameters["required"]
 
 
+def test_graph_context_schema_exposes_bounded_subgraph_contract():
+    schema = TOOL_DEFINITIONS["graph_context_get"]["inputSchema"]
+    properties = schema["properties"]
+    assert properties["start_node_ids"]["minItems"] == 1
+    assert properties["depth"]["maximum"] == 10
+    assert properties["node_budget"]["maximum"] == 1000
+    assert properties["edge_budget"]["maximum"] == 2000
+    assert properties["include"]["items"]["enum"] == ["node_semantics", "evidence"]
+    assert "stop_sub_kinds" in properties
+
+
 def test_fastmcp_tool_calls_router(monkeypatch):
     server = create_mcp_server(object())
     called = []

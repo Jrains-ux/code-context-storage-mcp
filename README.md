@@ -51,4 +51,9 @@ Every query must provide the complete `target_commit` together with
 `repository_id`. When more than one business Context matches, the Skill asks the
 user to select one before searching terms or traversing the graph. Candidate
 Context, Mapping, and Semantic records remain explicitly candidate data and are
-never presented as confirmed business conclusions.
+never presented as confirmed business conclusions. `graph_context_get` returns a
+version-bound temporary subgraph, including entry IDs, per-node depth, semantic
+summary, evidence, and truncation reason; it is not a persistent business Mapping
+or a `traverse_graph` alias. The Skill uses the business/context/mapping/semantic
+read tools, `node_batch_get`, `graph_context_get`, and `evidence_batch_get` only.
+It never calls write tools or opens SQLite directly.

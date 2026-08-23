@@ -27,7 +27,8 @@
    De-duplicate by node and semantic ID and mark these matches
    `retrieval_stage=expanded`. If no Node is found, return `candidate_structure` or
    `not_found` according to `allow_structural_exploration`.
-10. Select at most five Nodes and call `graph_context_get` using the fixed intent
+10. Select at most five Nodes, using `node_batch_get` when candidate details are
+    incomplete, and call `graph_context_get` using the fixed intent
     strategy from the Skill. Pass the selected Node IDs, fixed allowed edge types,
     and the relevant budgets.
 11. Gather Evidence IDs from all returned Nodes, Edges, and Mapping steps. Call
@@ -35,4 +36,6 @@
     visible in limitations; do not access source code directly.
 12. Return the result contract. A bound answer is `context_bound_result`; a
     structural fallback is `candidate_structure`. Include the snapshot, Context,
-    Mapping IDs, matches, graph, Evidence, truncation, and limitations.
+    Mapping IDs, matches, graph, Evidence, truncation, and limitations. The graph
+    is the temporary subgraph returned by MCP; do not infer missing depths,
+    semantic summaries, or truncation reasons locally.

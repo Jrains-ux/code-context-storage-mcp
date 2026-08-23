@@ -83,7 +83,7 @@ class Store:
    entries=[]
    for row in rows:
     for term in json.loads(row[0]):
-     normalized=term.get('normalized_term') or term.get('term')
+     normalized=(term.get('normalized_term') or term.get('term') or '').strip().lower()
      if not normalized: continue
      entries.append((repository_id,target_commit,normalized,term.get('concept_id'),row[1],row[2],row[3],row[4]))
    self.db.executemany('INSERT OR IGNORE INTO semantic_term_index (repository_id,target_commit,normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source) VALUES (?,?,?,?,?,?,?,?)',entries)
@@ -92,14 +92,17 @@ class Store:
  def semantic_term_search(self,repository_id,target_commit,term,limit=20):
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,target_commit,'%'+term+'%',limit))
   return [dict(row) for row in rows]
- def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=('candidate','accepted'),limit=20):
+ def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=None,limit=20):
+  terms=[term.strip().lower() for term in terms if isinstance(term,str) and term.strip()]
+  statuses=tuple(statuses or ('candidate','accepted'))
+  if not terms or not statuses:return []
   status_marks=','.join('?'*len(statuses)); clauses=['repository_id=?','target_commit=?',f'semantic_status IN ({status_marks})']; base=[c['repository_id'],c['target_commit'],*statuses]
   if concept_id: clauses.append('concept_id=?'); base.append(concept_id)
   if node_ids:
    clauses.append(f"node_id IN ({','.join('?'*len(node_ids))})"); base.extend(node_ids)
   result=[]; seen=set()
   for term in terms:
-   query='SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE '+' AND '.join(clauses)+' AND normalized_term LIKE ? ORDER BY rowid'
+   query='SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE '+' AND '.join(clauses)+' AND normalized_term LIKE ? ORDER BY normalized_term,node_id,semantic_id'
    for row in self.db.execute(query,[*base,'%'+term+'%']):
     item=dict(row); key=(item['node_id'],item['semantic_id'])
     if key in seen: continue
@@ -110,7 +113,10 @@ class Store:
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,'%'+term+'%',limit))
   return [dict(row) for row in rows]
  def traverse(self,node_ids,depth=1,direction='out',limit=100):
-  c={'repository_id':self.db.execute('SELECT repository_id FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0],'target_commit':self.db.execute('SELECT target_commit FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0]}; return self.graph(c,node_ids,direction,depth, node_budget=100, edge_budget=limit)[1]
+  row=self.db.execute('SELECT repository_id,target_commit FROM node WHERE node_id=?',(node_ids[0],)).fetchone()
+  if not row:return []
+  result=self.graph({'repository_id':row['repository_id'],'target_commit':row['target_commit']},node_ids,direction,depth,node_budget=100,edge_budget=limit)
+  return result['edges']
  def get_idempotency(self,tool_name,repository_id,target_commit,client_key):
   row=self.db.execute('SELECT payload_sha256,result_json FROM idempotency_request WHERE tool_name=? AND repository_id=? AND target_commit=? AND client_key=?',(tool_name,repository_id,target_commit,client_key)).fetchone()
   return {'payload_sha256':row['payload_sha256'],'result':json.loads(row['result_json'])} if row else None
@@ -144,6 +150,8 @@ class Store:
    if value: query+=f' AND {column}=?'; args.append(value)
   query+=' ORDER BY bc.context_id'
   return [self.dec(row) for row in self.db.execute(query,args)]
+ def query_business_contexts(self,c,scope_id=None,domain_id=None,concept_id=None):
+  return self.business_contexts_filtered(c,scope_id,domain_id,concept_id)
  def business_mappings(self,c,mapping_ids=None):
   query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=?'; args=[c['repository_id'],c['target_commit']]
   if mapping_ids:query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})";args+=mapping_ids
@@ -152,21 +160,65 @@ class Store:
    mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
    for step in mapping['steps']:step['order']=step.pop('step_order')
   return mappings
+ def query_business_mappings(self,c,context_id,mapping_ids=None,document_type=None):
+  query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=? AND context_id=?'; args=[c['repository_id'],c['target_commit'],context_id]
+  if mapping_ids:
+   query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})"; args+=mapping_ids
+  if document_type:
+   query+=' AND document_type=?'; args.append(document_type)
+  query+=' ORDER BY context_id,mapping_id'
+  mappings=[self.dec(row) for row in self.db.execute(query,args)]
+  for mapping in mappings:
+   mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
+   for step in mapping['steps']:step['order']=step.pop('step_order')
+  return mappings
  def semantics(self,c,ids):
   q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
  def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
- def graph(self,c,seeds,direction='out',depth=1,edge_types=None,node_budget=100,edge_budget=200):
-  seen=set(seeds); frontier=set(seeds); edges={}
-  for _ in range(depth):
-   if not frontier:break
+ def graph(self,c,seeds,direction='out',depth=1,edge_types=None,node_budget=100,edge_budget=200,stop_sub_kinds=None):
+  seed_order=list(dict.fromkeys(seeds)); placeholders=','.join('?'*len(seed_order))
+  start_rows=self.db.execute(f'SELECT * FROM node WHERE repository_id=? AND target_commit=? AND node_id IN ({placeholders})',[c['repository_id'],c['target_commit'],*seed_order]).fetchall()
+  by_id={row['node_id']:self.dec(row) for row in start_rows}
+  missing=[node_id for node_id in seed_order if node_id not in by_id]
+  nodes=[]; node_depth={}; frontier=[]; stop_sub_kinds=set(stop_sub_kinds or ())
+  for node_id in seed_order:
+   if node_id in by_id:
+    node=dict(by_id[node_id]); node['depth']=0; nodes.append(node); node_depth[node_id]=0; frontier.append(node_id)
+  edges=[]; seen_edges=set(); truncated=False; reasons=[]
+  if len(nodes)>node_budget:
+   truncated=True; reasons.append('node_budget_exceeded')
+  while frontier:
+   current=frontier.pop(0); current_depth=node_depth[current]
+   current_node=by_id.get(current) or next(item for item in nodes if item['node_id']==current)
+   if current_node.get('sub_kind') in stop_sub_kinds:
+    if 'stop_sub_kind_reached' not in reasons: reasons.append('stop_sub_kind_reached')
+    continue
+   if current_depth >= depth:
+    continue
    clauses=[]; args=[]
-   for n in frontier:
-    if direction in ('out','both'):clauses.append('from_node_id=?');args.append(n)
-    if direction in ('in','both'):clauses.append('to_node_id=?');args.append(n)
-   rows=self.db.execute('SELECT * FROM edge WHERE repository_id=? AND target_commit=? AND ('+' OR '.join(clauses)+')',[c['repository_id'],c['target_commit'],*args]); nxt=set()
-   for r in rows:
-    d=self.dec(r)
-    if edge_types and d['edge_type'] not in edge_types:continue
-    edges[d['edge_id']]=d; nxt.add(d['to_node_id'] if d['from_node_id'] in frontier else d['from_node_id'])
-   frontier=nxt-seen;seen|=nxt
-  return self.nodes(c,list(seen))[:node_budget],list(edges.values())[:edge_budget],len(seen)>node_budget or len(edges)>edge_budget
+   if direction in ('out','both'): clauses.append('from_node_id=?'); args.append(current)
+   if direction in ('in','both'): clauses.append('to_node_id=?'); args.append(current)
+   rows=self.db.execute('SELECT * FROM edge WHERE repository_id=? AND target_commit=? AND ('+' OR '.join(clauses)+') ORDER BY edge_id',[c['repository_id'],c['target_commit'],*args]).fetchall()
+   for row in rows:
+    edge=self.dec(row)
+    if edge_types and edge['edge_type'] not in edge_types: continue
+    neighbor=edge['to_node_id'] if edge['from_node_id']==current else edge['from_node_id']
+    if neighbor not in node_depth:
+     neighbor_row=self.db.execute('SELECT * FROM node WHERE repository_id=? AND target_commit=? AND node_id=?',(c['repository_id'],c['target_commit'],neighbor)).fetchone()
+     if neighbor_row is None: continue
+     if len(nodes) >= node_budget:
+      truncated=True
+      if 'node_budget_exceeded' not in reasons: reasons.append('node_budget_exceeded')
+      continue
+     neighbor_node=self.dec(neighbor_row); neighbor_node['depth']=current_depth+1
+     by_id[neighbor]=neighbor_node; node_depth[neighbor]=current_depth+1; nodes.append(neighbor_node); frontier.append(neighbor)
+    if edge['edge_id'] in seen_edges: continue
+    if len(edges) >= edge_budget:
+     truncated=True
+     if 'edge_budget_exceeded' not in reasons: reasons.append('edge_budget_exceeded')
+     continue
+    if edge['from_node_id'] not in node_depth or edge['to_node_id'] not in node_depth: continue
+    seen_edges.add(edge['edge_id']); edges.append(edge)
+  ordered_nodes=sorted(nodes,key=lambda item:(item['depth'],seed_order.index(item['node_id']) if item['node_id'] in seed_order else len(seed_order),item['node_id']))
+  ordered_edges=sorted(edges,key=lambda item:(item['edge_id']))
+  return {'nodes':ordered_nodes,'edges':ordered_edges,'entry_node_ids':[node_id for node_id in seed_order if node_id in node_depth],'missing_start_node_ids':missing,'truncated':truncated,'truncation_reason':next((reason for reason in ('node_budget_exceeded','edge_budget_exceeded','stop_sub_kind_reached','max_depth_reached') if reason in reasons),None)}

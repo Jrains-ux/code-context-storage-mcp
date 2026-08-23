@@ -19,6 +19,13 @@ EDGE_MATRIX = {
     ("Data", "State"): {"typed_as"},
     ("State", "State"): {"contains"},
 }
+GRAPH_DIRECTIONS = {"out", "in", "both"}
+GRAPH_TRUNCATION_REASONS = {
+    "node_budget_exceeded",
+    "edge_budget_exceeded",
+    "max_depth_reached",
+    "stop_sub_kind_reached",
+}
 CODE_FACT_TOOLS = [
     "code_facts_validate", "code_facts_commit", "edge_validate", "edge_batch_upsert",
     "node_semantic_validate", "node_semantic_batch_upsert", "graph_context_get",
