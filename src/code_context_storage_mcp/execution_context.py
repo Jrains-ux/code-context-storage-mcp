@@ -18,7 +18,7 @@ class ExecutionContext:
 
     @property
     def query_context(self) -> dict[str, str]:
-        return {"repository_id": self.repository_id, "target_commit": self.source_revision}
+        return {"repository_id": self.repository_id, "target_commit": self.source_revision, "snapshot_id": self.snapshot_id}
 
     def as_dict(self) -> dict:
         return asdict(self)

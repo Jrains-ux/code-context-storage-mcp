@@ -16,7 +16,7 @@ class QueryExecutionContext:
 
     @property
     def query_context(self):
-        return {"repository_id": self.repository_id, "target_commit": self.target_commit}
+        return {"repository_id": self.repository_id, "target_commit": self.target_commit, "snapshot_id": self.snapshot_id}
 
     def as_response(self):
         return asdict(self)

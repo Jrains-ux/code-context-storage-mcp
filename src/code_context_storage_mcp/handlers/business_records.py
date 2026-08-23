@@ -94,11 +94,13 @@ class BusinessRecordsHandler(Handler):
 
     def upsert_directory(self, arguments):
         c = arguments["context"]; context(c)
+        if arguments.get("snapshot_id"):
+            c = {**c, "snapshot_id": arguments["snapshot_id"]}
         directory = {key: [self._directory_defaults(key, item) for item in arguments[key]] for key in ("scopes", "domains", "concepts")}
         validate_business_directory(directory, c, self.store.evidence_ids(c))
         return self._write_idempotently(
             "business_directory_batch_upsert", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.save_business_directory(tuple(BusinessScopeRecord.from_record(item) for item in directory["scopes"]), tuple(BusinessDomainRecord.from_record(item) for item in directory["domains"]), tuple(BusinessConceptRecord.from_record(item) for item in directory["concepts"])) or {
+            lambda: (self.store.save_business_directory(tuple(BusinessScopeRecord.from_record(item) for item in directory["scopes"]), tuple(BusinessDomainRecord.from_record(item) for item in directory["domains"]), tuple(BusinessConceptRecord.from_record(item) for item in directory["concepts"]), c.get("snapshot_id")) or {
                 "committed": True,
                 "scope_ids": [item["scope_id"] for item in directory["scopes"]],
                 "domain_ids": [item["domain_id"] for item in directory["domains"]],

@@ -185,9 +185,19 @@ class SyncHandler(Handler):
             owner_id = claim["owner_id"]
         snapshot_id = "snapshot-" + uuid.uuid4().hex
         try:
-            self.store.create_snapshot_catalog({"snapshot_id": snapshot_id, "manifest_id": manifest["manifest"]["manifest_id"], "operation_id": operation["operation_id"], "repository_id": operation["repository_id"], "target_commit": operation["target_commit"], "status": "staging", "parent_snapshot_id": arguments.get("expected_parent_snapshot_id"), "artifact_hash": manifest["manifest"]["manifest_hash"], "metadata": {"coverage": gate["coverage"]}})
-            expected = arguments.get("expected_parent_snapshot_id")
-            published = self.store.publish_snapshot(snapshot_id, operation["repository_id"], expected)
+            try:
+                staging = self.store.resolve_write_snapshot(operation["operation_id"])
+            except ValidationError as exc:
+                if exc.code != "SNAPSHOT_NOT_FOUND":
+                    raise
+                staging = self.store.create_staging_snapshot(operation, {
+                    "manifest_id": manifest["manifest"]["manifest_id"],
+                    "artifact_hash": manifest["manifest"].get("manifest_hash", ""),
+                })
+            snapshot_id = staging["snapshot_id"]
+            if staging["manifest_id"] != manifest["manifest"]["manifest_id"]:
+                self.store.db.execute("UPDATE snapshot_catalog SET manifest_id=? WHERE snapshot_id=?", (manifest["manifest"]["manifest_id"], snapshot_id))
+            published = self.store.publish_snapshot_cas(operation["operation_id"], snapshot_id, manifest["manifest"]["manifest_id"], arguments.get("expected_parent_snapshot_id"))
             self.store.update_sync_status(operation["operation_id"], "published")
             operation = self.store.sync_operation(operation["operation_id"])
             result = self._result(operation, "published", {"snapshot_id": snapshot_id, "rollback_snapshot_id": published.get("parent_snapshot_id")})

@@ -11,22 +11,19 @@ class Store:
   Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database, timeout=30, check_same_thread=False); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
   for migration in sorted((ROOT/'migrations').glob('*.sql')):
    if migration.name == '005_semantic_lifecycle.sql' and 'stale' in {row[1] for row in self.db.execute('PRAGMA table_info(node_semantic)')}: continue
-   if migration.name in {'005_mcp_tool_lifecycle.sql', '006_protocol_hardening.sql'}:
-    table_columns = {}
-    for table in ('biz_mapping', 'snapshot_catalog', 'idempotency_request'):
-     table_columns[table] = {row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}
-    columns={row[1] for row in self.db.execute('PRAGMA table_info(idempotency_request)')}
-    for statement in migration.read_text(encoding='utf-8').split(';'):
-     statement=statement.strip()
-     if not statement: continue
-     if statement.upper().startswith('ALTER TABLE'):
-      table=statement.split()[2]
-      column=statement.split('ADD COLUMN', 1)[1].strip().split()[0]
-      if column in table_columns.get(table, columns): continue
-      table_columns.setdefault(table, columns).add(column)
-     self.db.execute(statement)
-   else:
-    self.db.executescript(migration.read_text(encoding='utf-8'))
+   script=migration.read_text(encoding='utf-8')
+   if 'ALTER TABLE' not in script.upper():
+    self.db.executescript(script)
+    continue
+   for statement in script.split(';'):
+    statement=statement.strip()
+    if not statement: continue
+    if statement.upper().startswith('ALTER TABLE') and 'ADD COLUMN' in statement.upper():
+     table=statement.split()[2]
+     column=statement.upper().split('ADD COLUMN', 1)[1].strip().split()[0].lower()
+     columns={row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}
+     if column in columns: continue
+    self.db.execute(statement)
   self.db.commit()
  def close(self): self.db.close()
  enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
@@ -35,6 +32,11 @@ class Store:
   for k,v in list(d.items()):
    if k.endswith('_json') and isinstance(v,str): d[k[:-5]]=json.loads(v); d.pop(k,None)
   return d
+ def _snapshot_filter(self,c,column='snapshot_id'):
+  snapshot_id=c.get('snapshot_id') if isinstance(c,dict) else None
+  if not snapshot_id: return '', []
+  exists=self.db.execute(f'SELECT 1 FROM {column if column in {"node","edge","evidence","node_semantic","business_scope","business_domain","business_concept","business_context","biz_mapping"} else "node"} WHERE snapshot_id=? LIMIT 1',(snapshot_id,)).fetchone() if column in {'node','edge','evidence','node_semantic','business_scope','business_domain','business_concept','business_context','biz_mapping'} else None
+  return (' AND snapshot_id=?', [snapshot_id]) if exists else ('', [])
  def _insert(self,table,r,key):
   aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json','aliases':'aliases_json','entry_rules':'entry_rules_json','preconditions':'preconditions_json','trigger':'trigger_json','state_changes':'state_changes_json','data_changes':'data_changes_json','side_effects':'side_effects_json','related_mappings':'related_mappings_json','nodes':'nodes_json','edges':'edges_json','source_read_refs':'source_read_refs_json','trigger_node_ids':'trigger_node_ids_json','report':'report_json','depends_on':'depends_on_json','node_ids':'node_ids_json','edge_ids':'edge_ids_json','scope':'scope_json','changes':'changes_json','metadata':'metadata_json','error':'error_json'}
   r={aliases.get(k,k):v for k,v in r.items()}
@@ -44,31 +46,47 @@ class Store:
   keys=(key,) if isinstance(key,str) else tuple(key); cols=list(r); marks=','.join('?'*len(cols)); updates=','.join(f'{c}=excluded.{c}' for c in cols if c not in keys)
   colsql=','.join(cols)
   self.db.execute(f"INSERT INTO {table} ({colsql}) VALUES ({marks}) ON CONFLICT({','.join(keys)}) DO UPDATE SET {updates}",[r[c] for c in cols]); return r[key] if isinstance(key,str) else tuple(r[item] for item in key)
- def atomic_facts(self,nodes,evidence):
+ def _write_snapshot(self,snapshot_id):
+  from .validators import ValidationError
+  if not snapshot_id: return None
+  snapshot=self.snapshot_catalog(snapshot_id)
+  if not snapshot: raise ValidationError('snapshot not found','SNAPSHOT_NOT_FOUND')
+  if snapshot['status']!='staging': raise ValidationError('writes require staging snapshot','SYNC_GATE_BLOCKED')
+  return snapshot
+ def atomic_facts(self,nodes,evidence,snapshot_id=None):
+  self._write_snapshot(snapshot_id)
+  nodes=[{**item,'snapshot_id':snapshot_id} if snapshot_id else item for item in nodes]
+  evidence=[{**item,'snapshot_id':snapshot_id} if snapshot_id else item for item in evidence]
   with self.db:
    for e in evidence:self._insert('evidence',e,'evidence_id')
    for n in nodes:self._insert('node',n,'node_id')
- def save_code_facts(self,nodes,evidence): self.atomic_facts([item.to_record() for item in nodes],[item.to_record() for item in evidence])
+ def save_code_facts(self,nodes,evidence,snapshot_id=None): self.atomic_facts([item.to_record() for item in nodes],[item.to_record() for item in evidence],snapshot_id)
  def save_evidence(self,evidence):
   with self.db:self._insert('evidence',evidence.to_record(),'evidence_id')
  def save_node(self,node):
   with self.db:self._insert('node',node.to_record(),'node_id')
- def atomic_edges(self,edges):
+ def atomic_edges(self,edges,snapshot_id=None):
+  self._write_snapshot(snapshot_id)
+  edges=[{**item,'snapshot_id':snapshot_id} if snapshot_id else item for item in edges]
   with self.db:
    for e in edges:self._insert('edge',e,'edge_id')
- def save_edges(self,edges): self.atomic_edges([item.to_record() for item in edges])
+ def save_edges(self,edges,snapshot_id=None): self.atomic_edges([item.to_record() for item in edges],snapshot_id)
  def save_edge(self,edge): self.save_edges((edge,))
- def atomic_semantics(self,ss):
+ def atomic_semantics(self,ss,snapshot_id=None):
+  self._write_snapshot(snapshot_id)
+  ss=[{**item,'snapshot_id':snapshot_id} if snapshot_id else item for item in ss]
   with self.db:
    for s in ss:self._insert('node_semantic',s,'semantic_id')
- def save_semantics(self,semantics): self.atomic_semantics([item.to_record() for item in semantics])
+ def save_semantics(self,semantics,snapshot_id=None): self.atomic_semantics([item.to_record() for item in semantics],snapshot_id)
  def save_semantic(self,semantic): self.save_semantics((semantic,))
- def atomic_business_directory(self,directory):
+ def atomic_business_directory(self,directory,snapshot_id=None):
+  self._write_snapshot(snapshot_id)
+  directory={key:[{**item,'snapshot_id':snapshot_id} if snapshot_id else item for item in values] for key,values in directory.items()}
   with self.db:
    for record in directory['scopes']:self._insert('business_scope',record,'scope_id')
    for record in directory['domains']:self._insert('business_domain',record,'domain_id')
    for record in directory['concepts']:self._insert('business_concept',record,'concept_id')
- def save_business_directory(self,scopes,domains,concepts): self.atomic_business_directory({'scopes':[item.to_record() for item in scopes],'domains':[item.to_record() for item in domains],'concepts':[item.to_record() for item in concepts]})
+ def save_business_directory(self,scopes,domains,concepts,snapshot_id=None): self.atomic_business_directory({'scopes':[item.to_record() for item in scopes],'domains':[item.to_record() for item in domains],'concepts':[item.to_record() for item in concepts]},snapshot_id)
  def atomic_business_contexts(self,contexts):
   with self.db:
    for record in contexts:self._insert('business_context',record,'context_id')
@@ -146,7 +164,11 @@ class Store:
   return {'payload_sha256':row['payload_sha256'],'result':json.loads(row['result_json'])} if row else None
  def put_idempotency(self,tool_name,repository_id,target_commit,client_key,payload_sha256,result):
   with self.db:
-   self.db.execute('INSERT INTO idempotency_request(tool_name,repository_id,target_commit,client_key,payload_sha256,result_json) VALUES (?,?,?,?,?,?) ON CONFLICT(tool_name,repository_id,target_commit,client_key) DO UPDATE SET payload_sha256=excluded.payload_sha256,result_json=excluded.result_json',(tool_name,repository_id,target_commit,client_key,payload_sha256,self.enc(result)))
+   self.db.execute('INSERT INTO idempotency_request(tool_name,repository_id,target_commit,client_key,payload_sha256,result_json) VALUES (?,?,?,?,?,?) ON CONFLICT(tool_name,repository_id,target_commit,client_key) DO NOTHING',(tool_name,repository_id,target_commit,client_key,payload_sha256,self.enc(result)))
+  saved=self.get_idempotency(tool_name,repository_id,target_commit,client_key)
+  if saved and saved['payload_sha256'] != payload_sha256:
+   from .validators import ValidationError
+   raise ValidationError('idempotency payload conflict','IDEMPOTENCY_CONFLICT')
  def create_sync_operation(self,operation):
   existing=self.sync_operation(operation['operation_id'])
   if existing:
@@ -218,23 +240,41 @@ class Store:
     updated_at=CURRENT_TIMESTAMP WHERE run_id=?''',
     (status,phase,self.enc(progress),self.enc(error) if error is not None else None,checkpoint_id,status,status,run_id))
   return self.analysis_run(run_id)
- def create_artifact_manifest(self,manifest,items):
+ def find_stale_analysis_runs(self, heartbeat_seconds=300):
+  return [self.dec(row) for row in self.db.execute("SELECT * FROM analysis_run WHERE status='running' AND updated_at < datetime('now', ?)",(f'-{int(heartbeat_seconds)} seconds',))]
+ def recover_analysis_run(self,run_id):
+  from .validators import ValidationError
+  run=self.analysis_run(run_id)
+  if not run: raise ValidationError('analysis run not found','SNAPSHOT_NOT_FOUND')
+  if run['status']!='failed': raise ValidationError('analysis run is not recoverable','INVALID_STATE')
+  if not run.get('checkpoint_id'): raise ValidationError('recovery requires checkpoint','RECOVERY_CONFIRMATION_REQUIRED')
+  return self.update_analysis_run(run_id,'running','recovered',run.get('progress',{}))
+ def create_artifact_manifest(self,manifest,items=None):
+  items=items or []
+  from .validators import ValidationError, validate_artifact_item
   run=self.analysis_run(manifest['run_id'])
-  if not run: raise ValueError('analysis run not found')
+  if not run: raise ValidationError('analysis run not found','SNAPSHOT_NOT_FOUND')
   if any(manifest.get(k) != run.get(k) for k in ('repository_id','target_commit','config_version')):
-   raise ValueError('manifest version context mismatch')
+   raise ValidationError('manifest version context mismatch','MANIFEST_INVALID')
+  for item in items: validate_artifact_item(item,run['target_commit'])
+  existing=self.artifact_manifest(manifest['manifest_id'])
+  if existing:
+   immutable=('repository_id','target_commit','config_version','parser_version','manifest_hash')
+   if existing.get('status') not in {'staging'} and any(existing.get(k) != manifest.get(k) for k in immutable if manifest.get(k) is not None):
+    raise ValidationError('manifest is immutable','MANIFEST_INVALID')
+   if existing.get('status') == 'staging' and manifest.get('status') in {'completed','validated','rejected'}:
+    with self.db:
+     self.db.execute('''UPDATE artifact_manifest SET scope_json=?,config_version=?,parser_version=?,artifact_counts_json=?,coverage_json=?,validation_errors_json=?,status=?,manifest_hash=?,truncation_json=? WHERE manifest_id=?''',
+      (self.enc(manifest.get('scope',existing.get('scope',{}))),manifest.get('config_version',existing['config_version']),manifest.get('parser_version',existing.get('parser_version','unknown')),self.enc(manifest.get('artifact_counts',existing.get('artifact_counts',{}))),self.enc(manifest.get('coverage',existing.get('coverage',{}))),self.enc(manifest.get('validation_errors',existing.get('validation_errors',[]))),manifest['status'],manifest.get('manifest_hash',existing.get('manifest_hash','')),self.enc(manifest.get('truncation',existing.get('truncation',{}))),manifest['manifest_id']))
+    existing=self.artifact_manifest(manifest['manifest_id'])
+   return existing
   with self.db:
    self.db.execute('''INSERT INTO artifact_manifest
-    (manifest_id,run_id,repository_id,target_commit,scope_json,config_version,parser_version,artifact_counts_json,coverage_json,validation_errors_json,status,manifest_hash,truncation_json)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(run_id,target_commit) DO UPDATE SET manifest_id=excluded.manifest_id,
-    scope_json=excluded.scope_json,config_version=excluded.config_version,parser_version=excluded.parser_version,
-    artifact_counts_json=excluded.artifact_counts_json,coverage_json=excluded.coverage_json,
-    validation_errors_json=excluded.validation_errors_json,status=excluded.status,
-    manifest_hash=excluded.manifest_hash,truncation_json=excluded.truncation_json''',
-    (manifest['manifest_id'],manifest['run_id'],manifest['repository_id'],manifest['target_commit'],self.enc(manifest['scope']),
-     manifest['config_version'],manifest.get('parser_version','unknown'),self.enc(manifest.get('artifact_counts',{})),
-     self.enc(manifest.get('coverage',{})),self.enc(manifest.get('validation_errors',[])),manifest.get('status','staging'),manifest['manifest_hash'],self.enc(manifest.get('truncation',{}))))
+     (manifest_id,run_id,repository_id,target_commit,scope_json,config_version,parser_version,artifact_counts_json,coverage_json,validation_errors_json,status,manifest_hash,truncation_json)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+     (manifest['manifest_id'],manifest['run_id'],manifest['repository_id'],manifest['target_commit'],self.enc(manifest['scope']),
+      manifest['config_version'],manifest.get('parser_version','unknown'),self.enc(manifest.get('artifact_counts',{})),
+      self.enc(manifest.get('coverage',{})),self.enc(manifest.get('validation_errors',[])),manifest.get('status','staging'),manifest['manifest_hash'],self.enc(manifest.get('truncation',{}))))
    for item in items:
     self.db.execute('''INSERT INTO artifact_item
       (manifest_id,artifact_id,artifact_type,object_id,file_path,content_hash,status,error_json,source_revision)
@@ -285,6 +325,33 @@ class Store:
   return affected
  def stale_events(self,operation_id):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
+ def record_stale_event(self,event):
+  from .validators import ValidationError
+  snapshot_id=event.get('snapshot_id')
+  if not snapshot_id:
+   try: snapshot_id=self.resolve_write_snapshot(event['operation_id'])['snapshot_id']
+   except ValidationError: raise ValidationError('stale event requires snapshot','SNAPSHOT_NOT_FOUND')
+  row=self.db.execute('SELECT * FROM stale_events WHERE event_id=?',(event['event_id'],)).fetchone()
+  if row: return self.dec(row)
+  with self.db:
+   self.db.execute('''INSERT INTO stale_events(event_id,operation_id,snapshot_id,object_type,object_id,change_kind,reason,replacement_refs_json)
+    VALUES (?,?,?,?,?,?,?,?)''',(event['event_id'],event['operation_id'],snapshot_id,event.get('object_type','unknown'),event.get('object_id',event.get('file_path','')),event['change_kind'],event['reason'],self.enc(event.get('replacement_refs',[]))))
+  return self.dec(self.db.execute('SELECT * FROM stale_events WHERE event_id=?',(event['event_id'],)).fetchone())
+ def confirm_recovery(self,subject_type,subject_id,expected_version,snapshot_id,evidence_refs,actor=None,reason=''):
+  from .validators import ValidationError
+  if not actor or not evidence_refs: raise ValidationError('recovery confirmation requires actor and evidence','RECOVERY_CONFIRMATION_REQUIRED')
+  table={'node':'node','edge':'edge','semantic':'node_semantic','mapping':'biz_mapping'}.get(subject_type)
+  if not table: raise ValidationError('unsupported recovery subject','VALIDATION_ERROR')
+  key={'node':'node_id','edge':'edge_id','semantic':'semantic_id','mapping':'mapping_id'}[subject_type]
+  row=self.db.execute(f'SELECT * FROM {table} WHERE {key}=? AND snapshot_id=?',(subject_id,snapshot_id)).fetchone()
+  if not row: raise ValidationError('recovery subject not found','SNAPSHOT_NOT_FOUND')
+  current=dict(row); version=current.get('version',1)
+  if version!=expected_version: raise ValidationError('recovery version mismatch','CAS_VERSION_MISMATCH')
+  new_version=version+1
+  with self.db:
+   self.db.execute(f"UPDATE {table} SET stale=0,stale_reason=NULL,version=? WHERE {key}=? AND snapshot_id=? AND version=?",(new_version,subject_id,snapshot_id,expected_version))
+   self.db.execute('''INSERT INTO confirmation_audit(audit_id,subject_type,subject_id,decision,expected_version,result_version,evidence_refs_json,reason,snapshot_id) VALUES (?,?,?,?,?,?,?,?,?)''',('audit-'+subject_id+'-'+str(new_version),subject_type,subject_id,'accepted',expected_version,new_version,self.enc(evidence_refs),reason,snapshot_id))
+  return {'subject_id':subject_id,'status':'accepted','version':new_version,'snapshot_id':snapshot_id}
  def create_evaluation_run(self, run):
   with self.db:
    self.db.execute('''INSERT INTO evaluation_run (evaluation_run_id,repository_id,target_commit,snapshot_id,tool_version,config_version,golden_set_version,status,metrics_json,threshold_results_json,report_uri,error_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''', (run['evaluation_run_id'],run['repository_id'],run['target_commit'],run['snapshot_id'],run['tool_version'],run['config_version'],run['golden_set_version'],run['status'],self.enc(run.get('metrics',{})),self.enc(run.get('threshold_results',{})),run.get('report_uri'),self.enc(run['error']) if run.get('error') is not None else None))
@@ -297,10 +364,12 @@ class Store:
   if not row:return None
   result=self.dec(row); result['samples']=[self.dec(item) for item in self.db.execute('SELECT * FROM evaluation_sample_result WHERE evaluation_run_id=? ORDER BY sample_id',(run_id,))]
   return result
- def validate_manifest(self,manifest_id):
+ def validate_manifest(self,manifest_id,snapshot_id=None):
   from .validators import ValidationError
   manifest=self.artifact_manifest(manifest_id)
-  if not manifest: raise ValidationError('manifest not found','not_found')
+  if not manifest: raise ValidationError('manifest not found','MANIFEST_NOT_FOUND')
+  if snapshot_id and (not self.snapshot_catalog(snapshot_id) or self.snapshot_catalog(snapshot_id).get('manifest_id') != manifest_id):
+   raise ValidationError('manifest does not belong to snapshot','MANIFEST_INVALID')
   run=self.analysis_run(manifest['run_id']); items=self.artifact_items(manifest_id)
   errors=[]
   if not run or any(manifest.get(k)!=run.get(k) for k in ('repository_id','target_commit','config_version')): errors.append({'code':'VERSION_MISMATCH'})
@@ -326,10 +395,50 @@ class Store:
   return self.dec(row) if row else self.active_snapshot(repository_id)
  def create_staging_snapshot(self,operation,gate,parent_snapshot_id=None):
   import uuid
+  manifest_id=gate.get('manifest_id',operation.get('manifest_id','manifest-'+operation['operation_id']))
   snapshot_id='snapshot-'+uuid.uuid4().hex
   with self.db:
-   self._insert('snapshot_catalog',{'snapshot_id':snapshot_id,'manifest_id':gate.get('manifest_id',operation.get('manifest_id','')),'operation_id':operation['operation_id'],'repository_id':operation['repository_id'],'target_commit':operation['target_commit'],'status':'staging','parent_snapshot_id':parent_snapshot_id,'artifact_hash':gate.get('artifact_hash',''),'metadata':gate},'snapshot_id')
+   self._insert('snapshot_catalog',{'snapshot_id':snapshot_id,'manifest_id':manifest_id,'operation_id':operation['operation_id'],'repository_id':operation['repository_id'],'target_commit':operation['target_commit'],'status':'staging','parent_snapshot_id':parent_snapshot_id,'artifact_hash':gate.get('artifact_hash',''),'metadata':gate},'snapshot_id')
   return self.snapshot_catalog(snapshot_id)
+ def resolve_read_snapshot(self,repository_id,snapshot_id=None):
+  from .validators import ValidationError
+  selected=self.snapshot_catalog(snapshot_id) if snapshot_id else None
+  if snapshot_id and not selected: raise ValidationError('snapshot not found','SNAPSHOT_NOT_FOUND')
+  if not selected:
+   pointer=self.db.execute('SELECT active_snapshot_id AS snapshot_id FROM repository_active_snapshot WHERE repository_id=?',(repository_id,)).fetchone()
+   selected=self.snapshot_catalog(pointer['snapshot_id']) if pointer else None
+  if not selected: selected=self.active_snapshot(repository_id) and self.snapshot_catalog(self.active_snapshot(repository_id)['snapshot_id'])
+  if not selected: raise ValidationError('snapshot not found','SNAPSHOT_NOT_FOUND')
+  if selected['repository_id']!=repository_id: raise ValidationError('snapshot repository mismatch','SNAPSHOT_NOT_FOUND')
+  if selected['status']!='published': raise ValidationError('snapshot is not published','SNAPSHOT_NOT_PUBLISHED')
+  return {'repository_id':repository_id,'snapshot_id':selected['snapshot_id'],'target_commit':selected['target_commit']}
+ def resolve_write_snapshot(self,operation_id):
+  from .validators import ValidationError
+  row=self.db.execute("SELECT * FROM snapshot_catalog WHERE operation_id=? AND status='staging' ORDER BY created_at DESC LIMIT 1",(operation_id,)).fetchone()
+  if not row: raise ValidationError('staging snapshot not found','SNAPSHOT_NOT_FOUND')
+  return self.dec(row)
+ def publish_snapshot_cas(self,operation_id,snapshot_id,manifest_id,expected_parent_snapshot_id=None):
+  from .validators import ValidationError
+  operation=self.sync_operation(operation_id); snapshot=self.snapshot_catalog(snapshot_id)
+  if not snapshot or not self.artifact_manifest(manifest_id): raise ValidationError('manifest not found','MANIFEST_NOT_FOUND')
+  if not operation or snapshot['operation_id']!=operation_id or snapshot['manifest_id']!=manifest_id: raise ValidationError('publish context conflict','PUBLISH_CONFLICT')
+  if snapshot['status']!='staging': raise ValidationError('snapshot is not staging','PUBLISH_CONFLICT')
+  gate=self.validate_manifest(manifest_id,snapshot_id)
+  if not gate['valid']: raise ValidationError('manifest validation failed','MANIFEST_INVALID',gate)
+  run=self.analysis_run_for_operation(operation_id)
+  if not run or run['status']!='completed': raise ValidationError('analysis run is not completed','SYNC_GATE_BLOCKED')
+  with self.db:
+   current=self.db.execute('SELECT * FROM repository_active_snapshot WHERE repository_id=?',(snapshot['repository_id'],)).fetchone()
+   current_id=current['active_snapshot_id'] if current else None; version=current['version'] if current else 0
+   if current_id!=expected_parent_snapshot_id: raise ValidationError('active snapshot changed','CAS_VERSION_MISMATCH')
+   self.db.execute("UPDATE snapshot_catalog SET status='published',published_at=CURRENT_TIMESTAMP WHERE snapshot_id=?",(snapshot_id,))
+   if current_id:self.db.execute("UPDATE snapshot_catalog SET status='superseded' WHERE snapshot_id=? AND status='published'",(current_id,))
+   new_version=version+1
+   self.db.execute('''INSERT INTO repository_active_snapshot(repository_id,active_snapshot_id,version) VALUES (?,?,?)
+    ON CONFLICT(repository_id) DO UPDATE SET active_snapshot_id=excluded.active_snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(snapshot['repository_id'],snapshot_id,new_version))
+   self.db.execute('''INSERT INTO active_snapshot(repository_id,snapshot_id,version) VALUES (?,?,?) ON CONFLICT(repository_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(snapshot['repository_id'],snapshot_id,new_version))
+   self.db.execute('''INSERT INTO sync_active_snapshot(repository_id,snapshot_id,version) VALUES (?,?,?) ON CONFLICT(repository_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(snapshot['repository_id'],snapshot_id,new_version))
+   return self.snapshot_catalog(snapshot_id)|{'version':new_version,'parent_snapshot_id':current_id}
  def restore_snapshot(self,repository_id,snapshot_id,expected_active_snapshot_id=None):
   return self.publish_snapshot(snapshot_id,repository_id,expected_active_snapshot_id)
  def resolve_published_snapshot(self, repository_id, target_commit=None, snapshot_id=None):
@@ -399,7 +508,7 @@ class Store:
    cur=self.db.execute('UPDATE idempotency_request SET status=\'failed\',error_json=?,updated_at=CURRENT_TIMESTAMP WHERE tool_name=? AND repository_id=? AND target_commit=? AND client_key=? AND status=\'running\' AND owner_id=?',(self.enc(error),tool_name,repository_id,target_commit,client_key,owner_id))
    if cur.rowcount != 1: raise RuntimeError('idempotency claim is no longer owned')
  def nodes(self,c,ids=None,file_path=None):
-  q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
+  q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]; sf,sa=self._snapshot_filter(c,'node'); q+=sf; a+=sa
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
   if file_path:q+=' AND file_path=?'; a.append(file_path)
   return [self.dec(r) for r in self.db.execute(q,a)]
@@ -413,12 +522,12 @@ class Store:
     row['matched_terms']=hit; row['score']=len(set(hit)); matches.append(row)
   return sorted(matches,key=lambda item:(-item['score'],item['node_id']))[:limit]
  def edges(self,c,ids=None):
-  q='SELECT * FROM edge WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
+  q='SELECT * FROM edge WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]; sf,sa=self._snapshot_filter(c,'edge'); q+=sf; a+=sa
   if ids:q+=f" AND edge_id IN ({','.join('?'*len(ids))})"; a+=ids
   return [self.dec(r) for r in self.db.execute(q,a)]
  def get_nodes(self,c,ids,file_path=None): return [NodeRecord.from_record(row) for row in self.nodes(c,ids,file_path)]
  def evidence(self,c,ids):
-  q=f"SELECT * FROM evidence WHERE repository_id=? AND source_revision=? AND evidence_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+  sf,sa=self._snapshot_filter(c,'evidence'); q=f"SELECT * FROM evidence WHERE repository_id=? AND source_revision=?{sf} AND evidence_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*sa,*ids])]
  def get_evidence(self,c,ids): return [EvidenceRecord.from_record(row) for row in self.evidence(c,ids)]
  def evidence_ids(self,c):
   return {row[0] for row in self.db.execute('SELECT evidence_id FROM evidence WHERE repository_id=? AND source_revision=?',(c['repository_id'],c['target_commit']))}
@@ -505,7 +614,7 @@ class Store:
  def semantics(self,c,ids,include_stale=False):
   if not ids:return []
   active=" AND status='accepted' AND stale=0" if not include_stale else ""
-  q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({','.join('?'*len(ids))}){active}"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+  sf,sa=self._snapshot_filter(c,'node_semantic'); q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=?{sf} AND node_id IN ({','.join('?'*len(ids))}){active}"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*sa,*ids])]
  def semantic_by_id(self,c,semantic_id):
   from .validators import ValidationError
   row=self.db.execute('SELECT * FROM node_semantic WHERE semantic_id=? AND repository_id=? AND target_commit=?',(semantic_id,c['repository_id'],c['target_commit'])).fetchone()
