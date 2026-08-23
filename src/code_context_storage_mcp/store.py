@@ -53,29 +53,30 @@ class Store:
  def upsert(self,table,record):
   return self._insert(table,record,{'node':'node_id','edge':'edge_id','evidence':'evidence_id','node_semantic':'semantic_id'}[table])
  def rebuild_fts(self,repository_id,target_commit,include_statuses=None):
+  return self.semantic_term_rebuild(repository_id, target_commit, include_statuses)
+ def semantic_term_rebuild(self,repository_id,target_commit,include_statuses=None):
   statuses=tuple(include_statuses or ('candidate','accepted'))
   if not statuses: raise ValueError('include_statuses must not be empty')
   placeholders=','.join('?'*len(statuses))
   with self.db:
-   before=self.db.execute('SELECT COUNT(*) FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
-   self.db.execute('DELETE FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit))
-   terms=set(); indexed_semantics=set(); seen=set()
-   rows=self.db.execute(f"SELECT business_terms_json,node_id,semantic_id,status,semantic_source FROM node_semantic WHERE repository_id=? AND target_commit=? AND status IN ({placeholders})",(repository_id,target_commit,*statuses))
-   for r in rows:
-    indexed_semantics.add(r[2])
-    for t in json.loads(r[0]):
-     k=t.get('normalized_term') or t.get('term')
-     if not k: continue
-     key=(k,t.get('concept_id'),r[2])
-     if key in seen: continue
-     seen.add(key); terms.add(k)
-     self.db.execute('INSERT OR REPLACE INTO semantic_fts VALUES (?,?,?,?,?,?,?)',(k,repository_id,t.get('concept_id'),self.enc([{'node_id':r[1],'semantic_id':r[2],'semantic_status':r[3],'semantic_source':r[4]}]),r[3],None,target_commit))
-   after=self.db.execute('SELECT COUNT(*) FROM semantic_fts WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
-  return {'indexed_semantics':len(indexed_semantics),'indexed_terms':len(terms),'removed_entries':max(0,before-after),'removed_stale_entries':max(0,before-after)}
+   before=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
+   self.db.execute('DELETE FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit))
+   rows=self.db.execute(f'SELECT business_terms_json,node_id,semantic_id,status,semantic_source FROM node_semantic WHERE repository_id=? AND target_commit=? AND status IN ({placeholders})',(repository_id,target_commit,*statuses))
+   entries=[]
+   for row in rows:
+    for term in json.loads(row[0]):
+     normalized=term.get('normalized_term') or term.get('term')
+     if not normalized: continue
+     entries.append((repository_id,target_commit,normalized,term.get('concept_id'),row[1],row[2],row[3],row[4]))
+   self.db.executemany('INSERT OR IGNORE INTO semantic_term_index (repository_id,target_commit,normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source) VALUES (?,?,?,?,?,?,?,?)',entries)
+   after=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
+  return {'indexed_semantics':len({entry[5] for entry in entries}),'indexed_terms':len({entry[2] for entry in entries}),'indexed_entries':after,'removed_entries':max(0,before-after),'removed_stale_entries':max(0,before-after)}
+ def semantic_term_search(self,repository_id,target_commit,term,limit=20):
+  rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,target_commit,'%'+term+'%',limit))
+  return [dict(row) for row in rows]
  def search(self,repository_id,term,limit=20):
-  rows=self.db.execute("SELECT nodes_json,target_commit FROM semantic_fts WHERE repository_id=? AND normalized_term LIKE ? LIMIT ?",(repository_id,'%'+term+'%',limit)); out=[]
-  for r in rows: out.extend(json.loads(r[0]))
-  return out[:limit]
+  rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,'%'+term+'%',limit))
+  return [dict(row) for row in rows]
  def traverse(self,node_ids,depth=1,direction='out',limit=100):
   c={'repository_id':self.db.execute('SELECT repository_id FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0],'target_commit':self.db.execute('SELECT target_commit FROM node WHERE node_id=?',(node_ids[0],)).fetchone()[0]}; return self.graph(c,node_ids,direction,depth, node_budget=100, edge_budget=limit)[1]
  def idem(self,key):

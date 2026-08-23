@@ -87,7 +87,7 @@ The Storage MCP public surface is the Tool name plus its `inputSchema` and the J
 
 **Completion confirmation:** 文档列出兼容性定义，后续任务不得删改 Tool 名。
 
-- [ ] **Step 4: Commit the contract test and documentation baseline.**
+- [x] **Step 4: Commit the contract test and documentation baseline.**
 
 Run:
 
@@ -98,6 +98,8 @@ git commit -m "test: lock storage MCP public tool catalog"
 
 Expected: 一个只包含契约基线的提交。
 
+Completion confirmation: committed as `233125b` (`test: lock storage MCP public tool catalog`).
+
 ### Task 2: Separate Tool Definitions from the Transport
 
 **Files:**
@@ -105,7 +107,7 @@ Expected: 一个只包含契约基线的提交。
 - Modify: `src/code_context_storage_mcp/server.py`
 - Test: `tests/test_tools.py`
 
-- [ ] **Step 1: Implement a declarative Tool registry before moving dispatch logic.**
+- [x] **Step 1: Implement a declarative Tool registry before moving dispatch logic.**
 
 ```python
 # src/code_context_storage_mcp/tool_definitions.py
@@ -136,9 +138,9 @@ TOOL_DEFINITIONS: dict[str, dict] = {
 
 Populate the registry with every existing branch in the old `schema(name)` function. Do not infer schemas from handler code.
 
-**Completion confirmation:** 每个旧 Tool 对应一个注册表条目，`inputSchema` 保留原必填字段和枚举约束。
+**Completion confirmation:** 每个旧 Tool 对应 `tool_definitions.py` 注册表条目，`inputSchema` 保留原必填字段和枚举约束。
 
-- [ ] **Step 2: Change `tools/list` to read the registry.**
+- [x] **Step 2: Change `tools/list` to read the registry.**
 
 ```python
 from .tool_definitions import TOOL_DEFINITIONS
@@ -149,15 +151,17 @@ def list_tools() -> dict:
 
 Replace the old list comprehension that calls `schema(name)` with `list_tools()`.
 
-**Completion confirmation:** `tools/list` 不再调用 `schema()`。
+**Completion confirmation:** `tools/list` 直接返回 `list(TOOL_DEFINITIONS.values())`，`schema()` 条件链已删除。
 
-- [ ] **Step 3: Run contract and existing MCP tests.**
+- [x] **Step 3: Run contract and existing MCP tests.**
 
 Run: `python -m pytest tests/test_tools.py tests/test_real_mcp_tools.py tests/test_real_business_mcp_tools.py -q`
 
 Expected: PASS; `tools/list` 返回全部既有 Tool。
 
-- [ ] **Step 4: Commit the tool registry extraction.**
+Completion confirmation: `$env:PYTHONPATH = "src"; python -m pytest tests/test_tools.py tests/test_real_mcp_tools.py tests/test_real_business_mcp_tools.py -q` returned `7 passed`.
+
+- [x] **Step 4: Commit the tool registry extraction.**
 
 Run:
 
@@ -168,6 +172,8 @@ git commit -m "refactor: centralize storage MCP tool definitions"
 
 Expected: server 不再拥有 Tool schema 条件链。
 
+Completion confirmation: committed as `3e148c4` (`refactor: centralize storage MCP tool definitions`).
+
 ### Task 3: Repair the Semantic Index Data Model First
 
 **Files:**
@@ -177,7 +183,7 @@ Expected: server 不再拥有 Tool schema 条件链。
 - Modify: `src/code_context_storage_mcp/store.py`
 - Create: `tests/test_semantic_index.py`
 
-- [ ] **Step 1: Write failing tests for same-term retention and target-commit isolation.**
+- [x] **Step 1: Write failing tests for same-term retention and target-commit isolation.**
 
 ```python
 def test_rebuild_keeps_two_semantics_for_the_same_term(store):
@@ -204,13 +210,13 @@ Define the local `semantic()` fixture with every mandatory `node_semantic` field
 
 **Completion confirmation:** 这两个测试在旧模型下失败：同词项只保留最后一条，或查询混入另一个提交。
 
-- [ ] **Step 2: Run semantic-index tests to record the two failures.**
+- [x] **Step 2: Run semantic-index tests to record the two failures.**
 
 Run: `python -m pytest tests/test_semantic_index.py -q`
 
 Expected: FAIL on both tests before migration and service implementation。
 
-- [ ] **Step 3: Add a migration with an entry-level uniqueness key.**
+- [x] **Step 3: Add a migration with an entry-level uniqueness key.**
 
 ```sql
 CREATE TABLE IF NOT EXISTS semantic_term_index (
@@ -232,7 +238,7 @@ Do not reuse `semantic_fts` as a one-row-per-term store. Keep it untouched for b
 
 **Completion confirmation:** 多个 Node/Semantic 可使用同一 normalized term，不会相互覆盖。
 
-- [ ] **Step 4: Implement semantic index rebuild and commit-scoped search.**
+- [x] **Step 4: Implement semantic index rebuild and commit-scoped search.**
 
 ```python
 class SemanticIndex:
@@ -247,13 +253,13 @@ class SemanticIndex:
 
 **Completion confirmation:** 索引重建与读取方法不接收 Tool 名，不产生 JSON-RPC 响应。
 
-- [ ] **Step 5: Run focused and adjacent Store tests.**
+- [x] **Step 5: Run focused and adjacent Store tests.**
 
 Run: `python -m pytest tests/test_semantic_index.py tests/test_store.py -q`
 
 Expected: PASS; 同词项双记录和提交隔离均被断言。
 
-- [ ] **Step 6: Commit the semantic-index repair.**
+- [x] **Step 6: Commit the semantic-index repair.**
 
 Run:
 

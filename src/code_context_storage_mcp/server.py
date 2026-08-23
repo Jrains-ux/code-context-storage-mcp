@@ -2,9 +2,11 @@ import argparse,json,sys
 from .store import Store
 from .contracts import TOOLS
 from .tool_definitions import TOOL_DEFINITIONS
+from .services.semantic_index import SemanticIndex
 from .validators import *
 def handle(s,name,a):
  if name not in TOOLS: raise ValidationError('unknown tool','unknown_tool')
+ index=SemanticIndex(s)
  if name in ('code_facts_validate','code_facts_commit'):
   c=a['context'];context(c); ns=a.get('nodes',[]); es=a.get('evidence',[]); [validate_evidence(e,c) for e in es]; [validate_node(n,c) for n in ns]; refs={x for n in ns for x in n['evidence_refs']}; missing=refs-{e['evidence_id'] for e in es};
   if missing: raise ValidationError('evidence_refs must be closed',details={'missing':sorted(missing)})
@@ -28,7 +30,7 @@ def handle(s,name,a):
   if name.endswith('upsert'):
    key=a.get('idempotency_key'); old=s.idem(key) if key else None
    if old:return {**old,'idempotent_replay':True}
-   s.atomic_semantics(a['semantics']); fts=s.rebuild_fts(c['repository_id'],c['target_commit']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'fts':fts,'idempotent_replay':False};
+   s.atomic_semantics(a['semantics']); fts=index.rebuild(c['repository_id'],c['target_commit']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'fts':fts,'idempotent_replay':False};
    if key:s.save_idem(key,result)
   return result
  if name=='business_candidates_validate':
@@ -63,7 +65,7 @@ def handle(s,name,a):
   return result
  if name=='semantic_fts_rebuild':
   c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}
-  return s.rebuild_fts(c['repository_id'],c['target_commit'],a.get('include_statuses')) | c
+  return index.rebuild(c['repository_id'],c['target_commit'],a.get('include_statuses')) | c
  if name=='node_batch_get':
   c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; rows=s.nodes(c,a['node_ids'],a.get('file_path')); found={x['node_id'] for x in rows}; return {'nodes':rows,'missing_node_ids':[x for x in a['node_ids'] if x not in found],'target_commit':c['target_commit']}
  if name=='evidence_batch_get':
