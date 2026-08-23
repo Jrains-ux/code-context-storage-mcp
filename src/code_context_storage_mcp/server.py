@@ -1,93 +1,69 @@
-import argparse,json,sys
+import argparse
+import json
+import sys
+
+from .errors import UnknownMethodError, jsonrpc_error
+from .router import ToolRouter
 from .store import Store
-from .contracts import TOOLS
 from .tool_definitions import TOOL_DEFINITIONS
-from .services.semantic_index import SemanticIndex
-from .validators import *
-def handle(s,name,a):
- if name not in TOOLS: raise ValidationError('unknown tool','unknown_tool')
- index=SemanticIndex(s)
- if name in ('code_facts_validate','code_facts_commit'):
-  c=a['context'];context(c); ns=a.get('nodes',[]); es=a.get('evidence',[]); [validate_evidence(e,c) for e in es]; [validate_node(n,c) for n in ns]; refs={x for n in ns for x in n['evidence_refs']}; missing=refs-{e['evidence_id'] for e in es};
-  if missing: raise ValidationError('evidence_refs must be closed',details={'missing':sorted(missing)})
-  result={'valid':True,'node_count':len(ns),'evidence_count':len(es),'errors':[],'warnings':[]}
-  if name.endswith('commit'):
-   key=a.get('idempotency_key'); old=s.idem(key) if key else None
-   if old:return {**old,'idempotent_replay':True}
-   s.atomic_facts(ns,es); result={'committed':True,'node_ids':[n['node_id'] for n in ns],'evidence_ids':[e['evidence_id'] for e in es],'idempotent_replay':False};
-   if key:s.save_idem(key,result)
-  return result
- if name in ('edge_validate','edge_batch_upsert'):
-  c=a['context'];context(c); km=s.node_kind_map(c); [validate_edge(e,c,km) for e in a['edges']]; result={'valid':True,'accepted_edge_ids':[e['edge_id'] for e in a['edges']],'rejected':[]}
-  if name.endswith('upsert'):
-   key=a.get('idempotency_key'); old=s.idem(key) if key else None
-   if old:return {**old,'idempotent_replay':True}
-   s.atomic_edges(a['edges']); result={'committed':True,'edge_ids':[e['edge_id'] for e in a['edges']],'rejected':[],'idempotent_replay':False};
-   if key:s.save_idem(key,result)
-  return result
- if name in ('node_semantic_validate','node_semantic_batch_upsert'):
-  c=a['context'];context(c); ids={n['node_id'] for n in s.nodes(c)}; [validate_semantic(x,c,ids) for x in a['semantics']]; result={'valid':True,'accepted_semantic_ids':[x['semantic_id'] for x in a['semantics']],'errors':[]}
-  if name.endswith('upsert'):
-   key=a.get('idempotency_key'); old=s.idem(key) if key else None
-   if old:return {**old,'idempotent_replay':True}
-   s.atomic_semantics(a['semantics']); fts=index.rebuild(c['repository_id'],c['target_commit']); result={'committed':True,'semantic_ids':[x['semantic_id'] for x in a['semantics']],'fts':fts,'idempotent_replay':False};
-   if key:s.save_idem(key,result)
-  return result
- if name=='business_candidates_validate':
-  c=a['context'];context(c); validate_business_candidates(a['candidates'],c,s.evidence_ids(c))
-  return {'valid':True,'candidate_count':len(a['candidates']),'unresolved':[]}
- if name=='business_directory_batch_upsert':
-  c=a['context'];context(c); directory={key:a[key] for key in ('scopes','domains','concepts')};validate_business_directory(directory,c,s.evidence_ids(c)); key=a.get('idempotency_key');old=s.idem(key) if key else None
-  if old:return {**old,'idempotent_replay':True}
-  s.atomic_business_directory(directory);result={'committed':True,'scope_ids':[x['scope_id'] for x in directory['scopes']],'domain_ids':[x['domain_id'] for x in directory['domains']],'concept_ids':[x['concept_id'] for x in directory['concepts']],'idempotent_replay':False}
-  if key:s.save_idem(key,result)
-  return result
- if name=='business_contexts_batch_upsert':
-  c=a['context'];context(c);directory=s.business_directory(c);concept_ids={x['concept_id'] for x in directory['concepts']};node_ids={item['node_id'] for item in s.nodes(c)};validate_business_contexts(a['contexts'],c,concept_ids,node_ids,s.evidence_ids(c));key=a.get('idempotency_key');old=s.idem(key) if key else None
-  if old:return {**old,'idempotent_replay':True}
-  s.atomic_business_contexts(a['contexts']);result={'committed':True,'context_ids':[x['context_id'] for x in a['contexts']],'idempotent_replay':False}
-  if key:s.save_idem(key,result)
-  return result
- if name in ('business_mappings_validate','business_mappings_batch_upsert'):
-  c=a['context'];context(c);directory=s.business_directory(c);business_contexts=s.business_contexts(c);node_ids={item['node_id'] for item in s.nodes(c)};edge_ids=s.edge_ids(c);evidence_ids=s.evidence_ids(c)
-  for mapping in a['mappings']:validate_business_mapping(mapping,c,directory,business_contexts,node_ids,edge_ids,evidence_ids)
-  if name=='business_mappings_validate':return {'valid':True,'mapping_ids':[x['mapping_id'] for x in a['mappings']],'errors':[]}
-  key=a.get('idempotency_key');old=s.idem(key) if key else None
-  if old:return {**old,'idempotent_replay':True}
-  s.atomic_business_mappings(a['mappings']);result={'committed':True,'mapping_ids':[x['mapping_id'] for x in a['mappings']],'idempotent_replay':False}
-  if key:s.save_idem(key,result)
-  return result
- if name=='business_coverage_record':
-  c=a['context'];context(c);validate_business_coverage(a['coverage'],c);key=a.get('idempotency_key');old=s.idem(key) if key else None
-  if old:return {**old,'idempotent_replay':True}
-  s.record_business_coverage(a['coverage']);result={'coverage_id':a['coverage']['coverage_id'],'status':'recorded','idempotent_replay':False}
-  if key:s.save_idem(key,result)
-  return result
- if name=='semantic_fts_rebuild':
-  c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}
-  return index.rebuild(c['repository_id'],c['target_commit'],a.get('include_statuses')) | c
- if name=='node_batch_get':
-  c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; rows=s.nodes(c,a['node_ids'],a.get('file_path')); found={x['node_id'] for x in rows}; return {'nodes':rows,'missing_node_ids':[x for x in a['node_ids'] if x not in found],'target_commit':c['target_commit']}
- if name=='evidence_batch_get':
-  c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; rows=s.evidence(c,a['evidence_ids']); found={x['evidence_id'] for x in rows};
-  if not a.get('include_snippet'):
-   for x in rows:x.pop('snippet',None)
-  return {'evidence':rows,'missing_evidence_ids':[x for x in a['evidence_ids'] if x not in found],'target_commit':c['target_commit']}
- c={'repository_id':a['repository_id'],'target_commit':a['target_commit']}; ns,es,tr=s.graph(c,a['start_node_ids'],a.get('direction','out'),a.get('depth',1),a.get('edge_types'),a.get('node_budget',100),a.get('edge_budget',200)); ids=[n['node_id'] for n in ns]; sem=s.semantics(c,ids) if 'node_semantics' in a.get('include',[]) else []; ev_ids={x for n in ns for x in n.get('evidence_refs',[])}; ev=s.evidence(c,list(ev_ids)) if 'evidence' in a.get('include',[]) else []; return {'nodes':ns,'edges':es,'node_semantics':sem,'evidence':ev,'truncated':tr,'target_commit':c['target_commit']}
+
+
+def _success(request_id, result):
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def initialize_response(request_id):
+    return _success(request_id, {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "code-context-storage-mcp", "version": "0.2.0"}})
+
+
+def tool_success_response(request_id, result):
+    return _success(request_id, {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]})
+
+
+class StorageMCPServer:
+    def __init__(self, store):
+        self.store = store
+        self.router = ToolRouter(store)
+
+    def process(self, request):
+        request_id = request.get("id")
+        method = request.get("method")
+        if method == "notifications/initialized":
+            return None
+        if method == "initialize":
+            return initialize_response(request_id)
+        if method == "tools/list":
+            return _success(request_id, {"tools": list(TOOL_DEFINITIONS.values())})
+        if method == "tools/call":
+            params = request.get("params", {})
+            result = self.router.dispatch(params.get("name", ""), params.get("arguments", {}))
+            return tool_success_response(request_id, result)
+        raise UnknownMethodError(method)
+
+
+# Temporary import compatibility for callers that used the pre-router helper.
+handle = lambda store, name, arguments: ToolRouter(store).dispatch(name, arguments)
+
+
 def main(argv=None):
- p=argparse.ArgumentParser();p.add_argument('--database',default='.data/context.db');s=Store(p.parse_args(argv).database)
- try:
-  for line in sys.stdin:
-   rid=None
-   try:
-    req=json.loads(line);rid=req.get('id');m=req.get('method')
-    if m=='initialize':r={'protocolVersion':'2025-03-26','capabilities':{'tools':{}},'serverInfo':{'name':'code-context-storage-mcp','version':'0.2.0'}}
-    elif m=='tools/list':r={'tools':list(TOOL_DEFINITIONS.values())}
-    elif m=='tools/call':
-     pms=req.get('params',{}); out=handle(s,pms.get('name'),pms.get('arguments',{}));r={'content':[{'type':'text','text':json.dumps(out,ensure_ascii=False)}]}
-    else:raise ValidationError('method not found','method_not_found')
-    print(json.dumps({'jsonrpc':'2.0','id':rid,'result':r},ensure_ascii=False),flush=True)
-   except Exception as e:
-    print(json.dumps({'jsonrpc':'2.0','id':rid,'error':{'code':getattr(e,'code','invalid_request'),'message':str(e),'retryable':getattr(e,'retryable',False),'details':getattr(e,'details',{})}},ensure_ascii=False),flush=True)
- finally:s.close()
-if __name__=='__main__':main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--database", default=".data/context.db")
+    store = Store(parser.parse_args(argv).database)
+    server = StorageMCPServer(store)
+    try:
+        for line in sys.stdin:
+            request_id = None
+            try:
+                request = json.loads(line)
+                request_id = request.get("id")
+                response = server.process(request)
+                if response is not None:
+                    print(json.dumps(response, ensure_ascii=False), flush=True)
+            except Exception as exc:
+                print(json.dumps(jsonrpc_error(request_id, exc), ensure_ascii=False), flush=True)
+    finally:
+        store.close()
+
+
+if __name__ == "__main__":
+    main()
