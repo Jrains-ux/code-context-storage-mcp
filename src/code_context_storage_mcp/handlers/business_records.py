@@ -1,0 +1,67 @@
+from ..validators import (
+    context, validate_business_candidates, validate_business_contexts,
+    validate_business_coverage, validate_business_directory, validate_business_mapping,
+)
+from . import Handler
+
+
+class BusinessRecordsHandler(Handler):
+    def validate_candidates(self, arguments):
+        c = arguments["context"]; context(c)
+        validate_business_candidates(arguments["candidates"], c, self.store.evidence_ids(c))
+        return {"valid": True, "candidate_count": len(arguments["candidates"]), "unresolved": []}
+
+    def upsert_directory(self, arguments):
+        c = arguments["context"]; context(c)
+        directory = {key: arguments[key] for key in ("scopes", "domains", "concepts")}
+        validate_business_directory(directory, c, self.store.evidence_ids(c))
+        return self._write_idempotently(
+            "business_directory_batch_upsert", c, arguments, arguments.get("idempotency_key"),
+            lambda: (self.store.atomic_business_directory(directory) or {
+                "committed": True,
+                "scope_ids": [item["scope_id"] for item in directory["scopes"]],
+                "domain_ids": [item["domain_id"] for item in directory["domains"]],
+                "concept_ids": [item["concept_id"] for item in directory["concepts"]],
+            }),
+        )
+
+    def upsert_contexts(self, arguments):
+        c = arguments["context"]; context(c); directory = self.store.business_directory(c)
+        concept_ids = {item["concept_id"] for item in directory["concepts"]}
+        node_ids = {item["node_id"] for item in self.store.nodes(c)}
+        validate_business_contexts(arguments["contexts"], c, concept_ids, node_ids, self.store.evidence_ids(c))
+        return self._write_idempotently(
+            "business_contexts_batch_upsert", c, arguments, arguments.get("idempotency_key"),
+            lambda: (self.store.atomic_business_contexts(arguments["contexts"]) or {
+                "committed": True, "context_ids": [item["context_id"] for item in arguments["contexts"]]
+            }),
+        )
+
+    def _validated_mappings(self, arguments):
+        c = arguments["context"]; context(c); directory = self.store.business_directory(c)
+        contexts = self.store.business_contexts(c); node_ids = {item["node_id"] for item in self.store.nodes(c)}
+        for mapping in arguments["mappings"]:
+            validate_business_mapping(mapping, c, directory, contexts, node_ids, self.store.edge_ids(c), self.store.evidence_ids(c))
+        return c
+
+    def validate_mappings(self, arguments):
+        self._validated_mappings(arguments)
+        return {"valid": True, "mapping_ids": [item["mapping_id"] for item in arguments["mappings"]], "errors": []}
+
+    def upsert_mappings(self, arguments):
+        c = self._validated_mappings(arguments)
+        return self._write_idempotently(
+            "business_mappings_batch_upsert", c, arguments, arguments.get("idempotency_key"),
+            lambda: (self.store.atomic_business_mappings(arguments["mappings"]) or {
+                "committed": True, "mapping_ids": [item["mapping_id"] for item in arguments["mappings"]]
+            }),
+        )
+
+    def record_coverage(self, arguments):
+        c = arguments["context"]; context(c); validate_business_coverage(arguments["coverage"], c)
+        return self._write_idempotently(
+            "business_coverage_record", c, arguments, arguments.get("idempotency_key"),
+            lambda: (self.store.record_business_coverage(arguments["coverage"]) and {
+                "coverage_id": arguments["coverage"]["coverage_id"], "status": "recorded"
+            }),
+        )

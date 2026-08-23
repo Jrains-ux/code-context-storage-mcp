@@ -1,0 +1,35 @@
+from .contracts import TOOLS
+from .validators import ValidationError
+from .handlers.code_facts import CodeFactsHandler
+from .handlers.graph_reads import GraphReadsHandler
+from .handlers.business_records import BusinessRecordsHandler
+
+
+class ToolRouter:
+    def __init__(self, store):
+        self.code_facts = CodeFactsHandler(store)
+        self.graph_reads = GraphReadsHandler(store)
+        self.business_records = BusinessRecordsHandler(store)
+        self._mapping = {
+            "code_facts_validate": self.code_facts.validate_facts,
+            "code_facts_commit": lambda arguments: self.code_facts.commit(arguments),
+            "edge_validate": self.code_facts.validate_edges,
+            "edge_batch_upsert": self.code_facts.upsert_edges,
+            "node_semantic_validate": self.code_facts.validate_semantics,
+            "node_semantic_batch_upsert": self.code_facts.upsert_semantics,
+            "semantic_fts_rebuild": self.graph_reads.rebuild_semantic_index,
+            "node_batch_get": self.graph_reads.get_nodes,
+            "evidence_batch_get": self.graph_reads.get_evidence,
+            "graph_context_get": self.graph_reads.get_graph_context,
+            "business_candidates_validate": self.business_records.validate_candidates,
+            "business_directory_batch_upsert": self.business_records.upsert_directory,
+            "business_contexts_batch_upsert": self.business_records.upsert_contexts,
+            "business_mappings_validate": self.business_records.validate_mappings,
+            "business_mappings_batch_upsert": self.business_records.upsert_mappings,
+            "business_coverage_record": self.business_records.record_coverage,
+        }
+
+    def dispatch(self, tool_name, arguments):
+        if tool_name not in TOOLS or tool_name not in self._mapping:
+            raise ValidationError("unknown tool", "unknown_tool")
+        return self._mapping[tool_name](arguments)
