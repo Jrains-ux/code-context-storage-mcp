@@ -57,7 +57,10 @@ BUSINESS_AI_SOURCE = "ai_inferred"
 QUERY_READ_TOOLS = ["business_directory_get", "business_context_list", "business_mapping_list", "semantic_term_search"]
 QUERY_ANALYSIS_TOOLS = ["search_nodes", "traverse_graph", "find_paths", "analyze_impact", "code_context_get"]
 SYNC_TOOLS = ["update", "detect_conflicts", "check_coverage", "publish", "job", "status"]
-CANONICAL_QUERY_TOOLS = ["search_nodes", "get_edges", "find_paths", "analyze_impact", "traverse_graph"]
+CANONICAL_QUERY_TOOLS = [
+    "get_nodes", "evidence_get", "code_context_get", "search_nodes", "get_edges",
+    "traverse_graph", "find_paths", "analyze_impact",
+]
 CANONICAL_BUSINESS_TOOLS = ["business_mapping_search", "business_mapping_get", "business_mapping_expand", "business_mapping_reverse", "business_mapping_confirm"]
 CANONICAL_TOOLS = CODE_FACT_TOOLS + CANONICAL_QUERY_TOOLS + CANONICAL_BUSINESS_TOOLS + SYNC_TOOLS
 IMPLEMENTED_CANONICAL_TOOLS = set(CANONICAL_TOOLS)

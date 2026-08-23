@@ -1,4 +1,4 @@
-from .contracts import CANONICAL_TOOLS, IMPLEMENTED_CANONICAL_TOOLS, PLANNED_TOOLS, TOOLS
+from .contracts import CANONICAL_TOOLS, COMPATIBILITY_ALIASES, IMPLEMENTED_CANONICAL_TOOLS, PLANNED_TOOLS, TOOLS
 
 
 def _context_properties():
@@ -10,7 +10,7 @@ def _definition(name, required, properties):
 
 
 TOOL_DEFINITIONS = {}
-for _name in dict.fromkeys(TOOLS + CANONICAL_TOOLS):
+for _name in dict.fromkeys(TOOLS + CANONICAL_TOOLS + list(COMPATIBILITY_ALIASES)):
     if _name in {"code_facts_validate", "code_facts_commit"}:
         _props = _context_properties() | {"nodes": {"type": "array", "items": {"type": "object"}}, "evidence": {"type": "array", "items": {"type": "object"}}, "idempotency_key": {"type": "string"}}
         _required = ["context"]
@@ -54,7 +54,7 @@ for _name in dict.fromkeys(TOOLS + CANONICAL_TOOLS):
         _required = ["repository_id", "target_commit"]
         if _name in {"business_mapping_get", "business_mapping_expand"}: _required.append("mapping_id")
         if _name == "business_mapping_confirm": _required += ["mapping_id", "expected_version", "status", "actor", "evidence_refs"]
-    elif _name == "node_batch_get":
+    elif _name in {"node_batch_get", "get_nodes"}:
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "file_path": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "node_ids"]
     elif _name == "semantic_fts_rebuild":
@@ -116,5 +116,5 @@ TOOL_CATALOG = {
     name: {"canonical_name": name, "aliases": [], "status": "implemented" if name in IMPLEMENTED_CANONICAL_TOOLS else "planned"}
     for name in IMPLEMENTED_CANONICAL_TOOLS | PLANNED_TOOLS
 }
-for alias, canonical in {"get_nodes": "node_batch_get", "evidence_get": "evidence_batch_get", "code_context_get": "graph_context_get"}.items():
+for alias, canonical in COMPATIBILITY_ALIASES.items():
     TOOL_CATALOG.setdefault(canonical, {"canonical_name": canonical, "aliases": [], "status": "implemented"})["aliases"].append(alias)

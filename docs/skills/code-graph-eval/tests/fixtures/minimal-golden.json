@@ -1,0 +1,6 @@
+{
+  "golden_set_version": "v1",
+  "baseline_version": "none",
+  "thresholds": {"accuracy": 1.0, "recall": 1.0, "freshness": 1.0},
+  "cases": [{"case_id": "search-empty", "repository_id": "orders", "target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tool_version": "v1", "operation": "search", "tool_name": "search_nodes", "arguments": {"repository_id": "orders", "target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "terms": ["timeout"]}, "expected_status": "passed", "expected": {"node_ids": []}}]
+}

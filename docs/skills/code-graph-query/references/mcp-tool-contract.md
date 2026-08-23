@@ -1,5 +1,11 @@
 # MCP Tool Contract
 
+The canonical catalog is `get_nodes`, `evidence_get`, `code_context_get`,
+`search_nodes`, `get_edges`, `traverse_graph`, `find_paths`, and
+`analyze_impact`. Compatibility mappings are `get_nodes -> node_batch_get` and
+`evidence_get -> evidence_batch_get`. `graph_context_get` remains a lower-level
+subgraph read; it is not a substitute for path or impact analysis.
+
 | Tool | Category | Required input | Optional input | Output |
 | --- | --- | --- | --- | --- |
 | `code_facts_validate` | validation | context | nodes, evidence | not permitted by this Skill |

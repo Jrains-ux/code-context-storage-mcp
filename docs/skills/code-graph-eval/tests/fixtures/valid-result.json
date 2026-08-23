@@ -1,0 +1,4 @@
+{
+  "evaluation_id": "eval-v1", "config_version": "cfg-v1", "golden_set_version": "v1", "baseline_version": "none", "tool_version": "v1", "metrics": {"evaluated_cases": 1}, "thresholds": {"accuracy": 1.0}, "failed_cases": [], "report_path": ".data/evaluation/latest-result.md", "status": "degraded", "cost_metrics_complete": false,
+  "cases": [{"case_id": "search-empty", "repository_id": "orders", "target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "requested_target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "tool_name": "search_nodes", "operation": "search", "status": "degraded", "started_at": 0, "ended_at": 0, "latency_ms": 0, "truncated": false, "truncation_reasons": [], "evidence_refs": [], "error_code": "SNAPSHOT_NOT_PUBLISHED"}]
+}

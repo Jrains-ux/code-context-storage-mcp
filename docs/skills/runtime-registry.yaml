@@ -1,0 +1,12 @@
+{
+  "registry_version": "v1",
+  "skills": {
+    "code-graph-bootstrap": {"runtime": "external-agent-runtime", "entrypoint": "bootstrap-code-graph", "tools": ["code_facts_validate"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "manifest", "failure_output": "blocked", "handoff": "code-mining"},
+    "code-graph-sync": {"runtime": "external-agent-runtime", "entrypoint": "sync-code-graph", "tools": ["update", "detect_conflicts", "check_coverage", "publish"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "snapshot", "failure_output": "failed", "handoff": "code-graph-query"},
+    "code-graph-query": {"runtime": "external-agent-runtime", "entrypoint": "query-code-context", "tools": ["get_nodes", "evidence_get", "code_context_get", "search_nodes", "get_edges", "traverse_graph", "find_paths", "analyze_impact"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "query_result", "failure_output": "unsupported", "handoff": "user"},
+    "code-mining": {"runtime": "external-agent-runtime", "entrypoint": "mine-code-facts", "tools": ["code_facts_commit", "edge_batch_upsert", "node_semantic_batch_upsert"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "facts", "failure_output": "blocked", "handoff": "code-graph-sync"},
+    "code-graph-knowledge": {"runtime": "external-agent-runtime", "entrypoint": "generate-code-knowledge", "tools": ["code_context_get", "evidence_get"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "knowledge", "failure_output": "degraded", "handoff": "user"},
+    "code-graph-eval": {"runtime": "external-agent-runtime", "entrypoint": "run-code-graph-evaluation", "tools": ["search_nodes", "code_context_get", "semantic_confirm"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "evaluation_result", "failure_output": "degraded", "handoff": "review"},
+    "code-graph-admin": {"runtime": "external-agent-runtime", "entrypoint": "admin-code-graph", "tools": ["health_check"], "context": {"required": ["repository_id", "target_commit"]}, "success_output": "admin_result", "failure_output": "unsupported", "handoff": "operator"}
+  }
+}

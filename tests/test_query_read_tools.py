@@ -5,6 +5,7 @@ import pytest
 from code_context_storage_mcp.router import ToolRouter
 from code_context_storage_mcp.store import Store
 from code_context_storage_mcp.validators import ValidationError
+from tests.test_graph_context_contract import CONTEXT_A as GRAPH_CONTEXT, seed_graph
 
 
 COMMIT_A = "commit-a"
@@ -170,3 +171,24 @@ def test_query_reads_do_not_mutate_storage(store):
     router.dispatch("business_mapping_list", {"repository_id": "orders", "target_commit": COMMIT_A, "context_id": "unpaid-order-timeout"})
     after = {table: store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in tables}
     assert after == before
+
+
+def test_get_edges_filters_and_preserves_commit_isolation(store):
+    seed_graph(store)
+    router = ToolRouter(store)
+
+    all_edges = router.dispatch("get_edges", GRAPH_CONTEXT)
+    assert [edge["edge_id"] for edge in all_edges["edges"]] == [
+        "edge-close-row", "edge-handler-close", "edge-trigger-handler",
+    ]
+
+    filtered = router.dispatch("get_edges", {
+        **GRAPH_CONTEXT,
+        "from_node_ids": ["timeout-handler"],
+        "edge_types": ["calls"],
+    })
+    assert [edge["edge_id"] for edge in filtered["edges"]] == ["edge-handler-close"]
+
+    missing = router.dispatch("get_edges", {**GRAPH_CONTEXT, "edge_ids": ["missing-edge"]})
+    assert missing["edges"] == []
+    assert missing["missing_edge_ids"] == ["missing-edge"]

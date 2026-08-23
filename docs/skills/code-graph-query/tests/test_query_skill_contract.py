@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from code_context_storage_mcp.contracts import COMPATIBILITY_ALIASES, IMPLEMENTED_CANONICAL_TOOLS
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,3 +36,16 @@ def test_query_skill_uses_only_read_tools_and_requires_a_commit():
         "sqlite3.connect", "SELECT ",
     ):
         assert forbidden not in text
+
+
+def test_query_skill_declares_catalog_names_and_preserves_control_fields():
+    text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    contract = (ROOT / "references" / "mcp-tool-contract.md").read_text(encoding="utf-8")
+    for name in ("get_nodes", "evidence_get", "code_context_get", "search_nodes", "get_edges", "traverse_graph", "find_paths", "analyze_impact"):
+        assert name in IMPLEMENTED_CANONICAL_TOOLS
+        assert f"`{name}`" in text
+        assert name in contract
+    for alias, target in COMPATIBILITY_ALIASES.items():
+        assert alias in text and target in text
+    for field in ("candidate", "ai_inferred", "truncated", "truncation_reason"):
+        assert field in text

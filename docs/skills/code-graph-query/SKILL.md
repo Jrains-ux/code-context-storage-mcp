@@ -16,6 +16,16 @@ tool. Its only permitted MCP tools are `business_directory_get`,
 `code_context_get`, `node_batch_get`, `graph_context_get`, and
 `evidence_batch_get`.
 
+## Catalog
+
+Canonical Query tools are `get_nodes`, `evidence_get`, `code_context_get`,
+`search_nodes`, `get_edges`, `traverse_graph`, `find_paths`, and
+`analyze_impact`. `get_nodes` is a facade for `node_batch_get`; `evidence_get`
+is a facade for `evidence_batch_get`. `code_context_get` is an independent
+layered read and must not be described as an alias for `graph_context_get`.
+The legacy batch names remain compatible. Every response preserves `candidate`,
+`ai_inferred`, `truncated`, and `truncation_reason` without promotion.
+
 ## Input
 
 The request must contain a non-empty `repository_id`, a complete 40-character

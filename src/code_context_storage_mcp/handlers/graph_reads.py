@@ -17,7 +17,13 @@ class GraphReadsHandler(Handler):
 
     def get_edges(self, arguments):
         repository_id, target_commit, execution = self._snapshot_execution(arguments)
-        rows = self.store.edges(execution.query_context, arguments.get("edge_ids"))
+        rows = self.store.query_edges(
+            execution.query_context,
+            arguments.get("edge_ids"),
+            arguments.get("from_node_ids"),
+            arguments.get("to_node_ids"),
+            arguments.get("edge_types"),
+        )
         found = {row["edge_id"] for row in rows}
         requested = arguments.get("edge_ids") or []
         return query_response({"edges": rows, "missing_edge_ids": [item for item in requested if item not in found], "repository_id": repository_id, "target_commit": target_commit}, execution)
