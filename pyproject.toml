@@ -13,3 +13,8 @@ dependencies = [
 
 [project.scripts]
 code-context-storage-mcp = "code_context_storage_mcp.server:main"
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]

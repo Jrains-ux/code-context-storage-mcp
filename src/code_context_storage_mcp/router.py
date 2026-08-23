@@ -4,6 +4,7 @@ from .handlers.code_facts import CodeFactsHandler
 from .handlers.graph_reads import GraphReadsHandler
 from .handlers.business_records import BusinessRecordsHandler
 from .handlers.sync import SyncHandler
+from .services.sync_service import SyncService
 
 
 class ToolRouter:
@@ -12,6 +13,7 @@ class ToolRouter:
         self.graph_reads = GraphReadsHandler(store)
         self.business_records = BusinessRecordsHandler(store)
         self.sync = SyncHandler(store)
+        self.sync_service = SyncService(store)
         self._mapping = {
             "code_facts_validate": self.code_facts.validate_facts,
             "code_facts_commit": lambda arguments: self.code_facts.commit(arguments),
@@ -33,12 +35,12 @@ class ToolRouter:
             "business_context_list": self.business_records.list_contexts,
             "business_mapping_list": self.business_records.list_mappings,
             "semantic_term_search": self.graph_reads.search_semantic_terms,
-            "update": self.sync.update,
-            "detect_conflicts": self.sync.detect_conflicts,
-            "check_coverage": self.sync.check_coverage,
-            "publish": self.sync.publish,
-            "job": self.sync.job,
-            "status": self.sync.status,
+            "update": self.sync_service.update,
+            "detect_conflicts": lambda arguments: self.sync_service.detect_conflicts(arguments["operation_id"], arguments["context"]),
+            "check_coverage": self.sync_service.check_coverage,
+            "publish": self.sync_service.publish,
+            "job": self.sync_service.job,
+            "status": self.sync_service.status,
         }
 
     def dispatch(self, tool_name, arguments):

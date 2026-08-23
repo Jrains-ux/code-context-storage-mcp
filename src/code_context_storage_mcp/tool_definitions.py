@@ -70,8 +70,8 @@ for _name in TOOLS:
         _props = _context_properties() | {"operation_id": {"type": "string"}, "baseline_commit": {"type": "string"}, "target_commit": {"type": "string"}, "changes": {"type": "array", "items": {"type": "object"}}, "scope": {"type": "object"}, "config_version": {"type": "string"}, "idempotency_key": {"type": "string"}}
         _required = ["context", "operation_id", "baseline_commit", "target_commit", "changes", "scope", "config_version"]
     elif _name in {"detect_conflicts", "check_coverage", "publish", "job"}:
-        _props = _context_properties() | {"operation_id": {"type": "string"}, "threshold": {"type": "number", "minimum": 0, "maximum": 1}, "idempotency_key": {"type": "string"}}
-        _required = ["context", "operation_id"]
+        _props = _context_properties() | {"operation_id": {"type": "string"}, "run_id": {"type": "string"}, "manifest_id": {"type": "string"}, "manifest": {"type": "object"}, "items": {"type": "array", "items": {"type": "object"}}, "threshold": {"type": "number", "minimum": 0, "maximum": 1}, "expected_parent_snapshot_id": {"type": ["string", "null"]}, "action": {"enum": ["retry", "cancel"]}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "operation_id"] + (["run_id", "manifest_id"] if _name == "publish" else [])
     elif _name == "status":
         _props = _context_properties() | {"operation_id": {"type": "string"}}
         _required = ["context"]

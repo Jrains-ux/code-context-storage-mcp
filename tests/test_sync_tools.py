@@ -8,6 +8,7 @@ from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS
 from code_context_storage_mcp.server import handle
 from code_context_storage_mcp.store import Store
 from code_context_storage_mcp.validators import ValidationError
+from tests.fixtures.sync_publish_fixture import complete_manifest
 
 
 SYNC_TOOL_REQUIREMENTS = {
@@ -123,18 +124,19 @@ def test_sync_checks_return_version_isolated_empty_conflict_and_passing_coverage
         conflicts = handle(store, "detect_conflicts", context)
         assert {key: conflicts[key] for key in {
             "operation_id": "sync-1", "repository_id": "repo", "baseline_commit": "base",
-            "target_commit": "target", "conflicts": [], "stale_mappings": [],
-            "dependency_closure": {"nodes": [], "edges": []}, "status": "accepted",
+            "target_commit": "target", "conflicts": [{"kind": "unresolved", "file": "new.py", "reason": "no_analysis_artifact"}], "stale_mappings": [],
+            "dependency_closure": {"nodes": [], "edges": []}, "status": "blocked",
             "truncated": False, "error": None, "retryable": False,
         }} == {
             "operation_id": "sync-1", "repository_id": "repo", "baseline_commit": "base",
-            "target_commit": "target", "conflicts": [], "stale_mappings": [],
-            "dependency_closure": {"nodes": [], "edges": []}, "status": "accepted",
+            "target_commit": "target", "conflicts": [{"kind": "unresolved", "file": "new.py", "reason": "no_analysis_artifact"}], "stale_mappings": [],
+            "dependency_closure": {"nodes": [], "edges": []}, "status": "blocked",
             "truncated": False, "error": None, "retryable": False,
         }
         coverage = handle(store, "check_coverage", context | {"threshold": 1})
-        assert coverage["coverage"] == {"files": 1.0, "nodes": 1.0, "edges": 1.0, "evidence": 1.0, "semantics": 1.0}
-        assert coverage["threshold"] == 1 and coverage["passed"] and not coverage["truncated"]
+        assert set(coverage["coverage"]) == {"files", "nodes", "edges", "semantics", "evidence", "mappings"}
+        assert coverage["coverage"]["files"]["ratio"] == 0.0
+        assert coverage["threshold"] == 1 and not coverage["passed"] and not coverage["truncated"]
     finally:
         store.close()
 
@@ -144,16 +146,10 @@ def test_publish_creates_a_snapshot_after_gate_and_status_exposes_it(tmp_path):
     try:
         handle(store, "update", update_arguments(changes=[{"status": "A", "path": "new.py"}]))
         context = {"context": {"repository_id": "repo", "target_commit": "target"}, "operation_id": "sync-1"}
-        result = handle(store, "publish", context | {"idempotency_key": "publish-1"})
-        assert result["snapshot_id"]
-        assert result["rollback_snapshot_id"] is None
-        assert result["status"] == "published"
-        assert handle(store, "job", context)["status"] == "published"
-        status = handle(store, "status", context)
-        assert status["snapshot_id"] == result["snapshot_id"]
-        assert status["status"] == "published"
-        with pytest.raises(sqlite3.IntegrityError):
-            store.db.execute("UPDATE sync_snapshot SET status='changed'")
+        with pytest.raises(ValidationError) as exc:
+            handle(store, "publish", context | {"idempotency_key": "publish-1"})
+        assert exc.value.code == "SYNC_GATE_BLOCKED"
+        assert store.active_snapshot("repo") is None
     finally:
         store.close()
 
@@ -165,5 +161,22 @@ def test_publish_rejects_conflict_or_incomplete_coverage(tmp_path):
         with pytest.raises(ValidationError) as exc:
             handle(store, "publish", {"context": {"repository_id": "repo", "target_commit": "target"}, "operation_id": "sync-1"})
         assert exc.value.code == "SYNC_GATE_BLOCKED"
+    finally:
+        store.close()
+
+
+def test_complete_manifest_publishes_and_wrong_parent_preserves_active(tmp_path):
+    store = Store(str(tmp_path / "sync.db"))
+    try:
+        handle(store, "update", update_arguments(changes=[{"status": "A", "path": "new.py"}]))
+        manifest, items = complete_manifest(store, "sync-1")
+        args = {"context": {"repository_id": "repo", "target_commit": "target"}, "operation_id": "sync-1", "run_id": "run-sync-1", "manifest_id": "manifest-1", "manifest": manifest, "items": items}
+        published = handle(store, "publish", args | {"expected_parent_snapshot_id": None})
+        assert published["status"] == "published"
+        active = store.active_snapshot("repo")
+        with pytest.raises(ValidationError) as exc:
+            handle(store, "publish", args | {"manifest_id": "manifest-1", "expected_parent_snapshot_id": "wrong"})
+        assert exc.value.code == "SNAPSHOT_PARENT_MISMATCH"
+        assert store.active_snapshot("repo") == active
     finally:
         store.close()

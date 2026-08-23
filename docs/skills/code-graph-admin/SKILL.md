@@ -89,3 +89,9 @@ tools: Read, Bash, Grep, Glob
 ## 输出
 
 输出按以下顺序组织：操作名称、`repository_id`、`target_commit`、operation_id（如有）、调用的 Tool、MCP 原始关键字段、状态解释、阻塞原因和下一步建议。完整字段定义见 [references/result-contract.md](references/result-contract.md)。
+# Sync control-plane invariant
+
+Administrative operations must preserve analysis-run, artifact-manifest, staging
+snapshot, and active-pointer boundaries. Direct writes to `published` snapshots are
+invalid; publication must pass manifest validation and parent CAS in one SQLite
+transaction. Error responses expose a stable domain code and structured details.

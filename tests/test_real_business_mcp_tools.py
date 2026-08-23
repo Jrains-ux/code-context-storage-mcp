@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from test_business_tools import payload
+from tests.test_business_tools import payload
 
 
 def test_business_tools_against_real_server(tmp_path):

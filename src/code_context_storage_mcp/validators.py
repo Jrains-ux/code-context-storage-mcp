@@ -5,6 +5,29 @@ class ValidationError(ValueError):
     def __init__(self, message, code="validation_error", details=None, retryable=False):
         super().__init__(message); self.code=code; self.details=details or {}; self.retryable=retryable
 
+ANALYSIS_RUN_STATUSES = {"pending", "running", "completed", "failed", "cancelled"}
+SNAPSHOT_STATUSES = {"staging", "published", "superseded", "rejected"}
+ARTIFACT_STATUSES = {"pending", "completed", "failed", "unresolved"}
+
+def validate_analysis_run_status(status):
+    if status not in ANALYSIS_RUN_STATUSES:
+        raise ValidationError("invalid analysis run status", "INVALID_STATE", {"status": status})
+
+def validate_snapshot_transition(previous, current):
+    if current not in SNAPSHOT_STATUSES:
+        raise ValidationError("invalid snapshot status", "INVALID_STATE", {"status": current})
+    allowed = {None: {"staging"}, "staging": {"published", "rejected"}, "published": {"superseded"}, "superseded": set(), "rejected": set()}
+    if current not in allowed.get(previous, set()):
+        raise ValidationError("invalid snapshot state transition", "INVALID_STATE", {"from": previous, "to": current})
+
+def validate_artifact_item(item, target_commit):
+    required = ("artifact_id", "artifact_type", "object_id", "status", "source_revision")
+    missing = [key for key in required if not item.get(key)]
+    if missing: raise ValidationError("missing artifact fields: " + ", ".join(missing))
+    if item["status"] not in ARTIFACT_STATUSES: raise ValidationError("invalid artifact status", "INVALID_STATE")
+    if item["source_revision"] != target_commit: raise ValidationError("artifact source revision mismatch", "version_mismatch")
+    if item["status"] == "failed" and not item.get("error"): raise ValidationError("failed artifact requires error")
+
 def context(ctx, keys=("repository_id", "target_commit")):
     if not isinstance(ctx, dict): raise ValidationError("context must be an object")
     missing=[k for k in keys if not ctx.get(k)]

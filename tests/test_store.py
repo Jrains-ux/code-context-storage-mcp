@@ -4,6 +4,15 @@ import sqlite3
 from code_context_storage_mcp.store import Store
 
 
+def test_sync_control_plane_has_runs_manifests_snapshots_and_active_pointer(tmp_path):
+    store = Store(str(tmp_path / "control-plane.db"))
+    try:
+        tables = {row[0] for row in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"analysis_run", "artifact_manifest", "artifact_item", "snapshot_catalog", "active_snapshot", "stale_event"} <= tables
+    finally:
+        store.close()
+
+
 def test_business_migration_creates_all_business_tables_and_indexes(tmp_path):
     store = Store(str(tmp_path / "context.db"))
     tables = {

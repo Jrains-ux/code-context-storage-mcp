@@ -31,10 +31,6 @@ def test_all_code_mining_tools_against_real_server(tmp_path):
     assert graph['nodes'] and graph['edges'] and graph['node_semantics'] and graph['evidence']
     sync_args={'context':c,'operation_id':'sync-1','baseline_commit':'base','target_commit':'c','changes':[{'status':'A','path':'new.py'}],'scope':{'paths':['.']},'config_version':'v1'}
     assert call('update',sync_args)['status']=='accepted'
-    assert call('detect_conflicts',{'context':c,'operation_id':'sync-1'})['status']=='accepted'
-    assert call('check_coverage',{'context':c,'operation_id':'sync-1','threshold':1})['passed']
-    published=call('publish',{'context':c,'operation_id':'sync-1'})
-    assert published['snapshot_id']
-    assert call('job',{'context':c,'operation_id':'sync-1'})['status']=='published'
-    assert call('status',{'context':c,'operation_id':'sync-1'})['snapshot_id']==published['snapshot_id']
+    assert call('detect_conflicts',{'context':c,'operation_id':'sync-1'})['status']=='blocked'
+    assert not call('check_coverage',{'context':c,'operation_id':'sync-1','threshold':1})['passed']
     proc.stdin.close(); proc.terminate(); proc.wait(timeout=5)

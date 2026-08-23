@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from test_query_read_tools import _context, _directory, _evidence, _mapping, _node, _semantic
+from tests.test_query_read_tools import _context, _directory, _evidence, _mapping, _node, _semantic
 
 
 def test_query_tools_against_real_stdio_server(tmp_path):

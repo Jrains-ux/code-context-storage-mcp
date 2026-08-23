@@ -7,13 +7,19 @@ from fastmcp.tools import FunctionTool
 
 from .router import ToolRouter
 from .tool_definitions import TOOL_DEFINITIONS
+from .validators import ValidationError
 
 
 def _register_tool(mcp: FastMCP, router: ToolRouter, definition: dict[str, Any]) -> None:
     name = definition["name"]
 
     def dispatch(**arguments: Any) -> dict[str, Any]:
-        return router.dispatch(name, arguments)
+        try:
+            return router.dispatch(name, arguments)
+        except ValidationError as exc:
+            if name in {"update", "detect_conflicts", "check_coverage", "publish", "job", "status"}:
+                return {"error": {"code": exc.code, "message": str(exc), "details": exc.details, "retryable": exc.retryable}}
+            raise
 
     mcp.add_tool(
         FunctionTool(
