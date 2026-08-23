@@ -17,4 +17,3 @@ no match and are valid results.
 Allowed graph directions are `out`, `in`, and `both`. Returned edge endpoints must
 belong to the returned node set. Tool errors are surfaced as `code`, `message`,
 `retryable`, and `details`; no replacement tool is guessed.
-

@@ -32,7 +32,7 @@ def validate(data: dict) -> list[str]:
     if data.get("truncated") and not any(f.get("code") in {"TRUNCATED", "BUDGET_EXCEEDED"} for f in data.get("failures", []) if isinstance(f, dict)):
         errors.append("TRUNCATION_REASON_REQUIRED")
     for index, failure in enumerate(data.get("failures", [])):
-        for field in ("code", "message", "retryable", "details"): 
+        for field in ("code", "message", "retryable", "details"):
             if field not in failure: errors.append(f"FAILURE_{index}_MISSING_{field.upper()}")
     return errors
 

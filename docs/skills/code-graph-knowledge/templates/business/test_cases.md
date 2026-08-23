@@ -12,4 +12,3 @@ evidence_refs: []
 | Case | Given | When | Expected | Evidence |
 | --- | --- | --- | --- | --- |
 | {{case_id}} | {{given}} | {{when}} | {{expected}} | {{evidence}} |
-

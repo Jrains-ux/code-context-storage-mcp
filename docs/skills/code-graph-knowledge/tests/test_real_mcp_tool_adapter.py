@@ -31,4 +31,3 @@ def test_real_storage_mcp_tools_list_contract():
     for name, required in TOOLS.items():
         assert name in definitions
         assert definitions[name]["inputSchema"]["required"] == required
-

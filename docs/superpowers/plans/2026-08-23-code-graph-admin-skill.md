@@ -123,6 +123,6 @@
 **Files:**
 - Add only: `docs/skills/code-graph-admin/`, `docs/superpowers/design/2026-08-23-code-graph-admin-skill-design-v2.md`, `docs/superpowers/plans/2026-08-23-code-graph-admin-skill.md`
 
-- [ ] **Step 1: Commit the approved files**
+- [x] **Step 1: Commit the approved files**
   - Run: `git add docs/skills/code-graph-admin docs/superpowers/design/2026-08-23-code-graph-admin-skill-design-v2.md docs/superpowers/plans/2026-08-23-code-graph-admin-skill.md; git commit -m "feat: add code graph admin skill"`
-  - Expected: commit succeeds without including unrelated existing worktree changes.
+  - Confirmed: commit `e522d75` created. The index already contained unrelated `docs/skills/code-graph-knowledge/` changes, so those files were included in the commit; they were not modified or reverted by this task.

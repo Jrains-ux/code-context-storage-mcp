@@ -10,4 +10,3 @@ evidence_refs: []
 # Architecture: {{title}}
 
 {{architecture}}
-

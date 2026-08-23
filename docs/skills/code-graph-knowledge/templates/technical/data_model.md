@@ -10,4 +10,3 @@ evidence_refs: []
 # Data Model: {{title}}
 
 {{data_model}}
-

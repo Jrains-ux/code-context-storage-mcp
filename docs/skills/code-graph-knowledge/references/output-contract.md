@@ -18,4 +18,3 @@ Every confirmed claim must have at least one evidence reference. Candidate and
 must set `truncated=true` or include a failure explaining why it is partial. A
 failure must include `code`, `message`, `retryable`, and `details`; `next_action`
 must be `return_to_caller`, `needs_review`, `retry`, or `stop`.
-

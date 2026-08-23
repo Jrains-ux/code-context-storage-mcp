@@ -73,4 +73,3 @@ Temporary MCP I/O failures may be retried up to five times. Parameter, schema,
 permission, version, and mapping-conflict failures are not retried. Missing input
 artifacts, incomplete coverage, ambiguous contexts, unregistered tools, and budget
 truncation stop or downgrade the run according to the route documents.
-

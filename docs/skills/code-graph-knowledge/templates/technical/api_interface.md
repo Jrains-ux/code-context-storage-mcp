@@ -10,4 +10,3 @@ evidence_refs: []
 # API Interface: {{title}}
 
 {{api_interface}}
-
