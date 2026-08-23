@@ -54,3 +54,6 @@
 ## 5. 失败和停止
 
 上下文缺失、Tool 未注册、schema 不匹配、任务不存在或不可重试 MCP 错误时停止当前流程。不要自动调用写入 Tool，不要为了“完成”而调用未注册的快照或导出接口。
+### Unsupported Operations
+
+Unsupported Admin operations must return `status: unsupported`, `retryable: false`, `error.code: UNSUPPORTED_OPERATION`, and `next_action: return_to_caller`.

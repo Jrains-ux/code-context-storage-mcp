@@ -95,3 +95,4 @@ Administrative operations must preserve analysis-run, artifact-manifest, staging
 snapshot, and active-pointer boundaries. Direct writes to `published` snapshots are
 invalid; publication must pass manifest validation and parent CAS in one SQLite
 transaction. Error responses expose a stable domain code and structured details.
+The current Admin boundary does not implement snapshot list/switch/delete, stale mapping cleanup, health check, or JSON/CSV export. These operations are explicit `unsupported` responses.

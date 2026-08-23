@@ -180,6 +180,7 @@ class Store:
   return self.dec(row) if row else None
  def update_analysis_run(self,run_id,status,phase='updated',progress=None,error=None,checkpoint_id=None,checkpoint=None):
   progress = progress if progress is not None else (checkpoint or {})
+  if checkpoint is not None: checkpoint_id=checkpoint
   allowed={'pending':{'running'},'running':{'completed','failed','cancelled'},'failed':{'running'},'completed':set(),'cancelled':set()}
   current=self.analysis_run(run_id)
   if not current: raise ValueError('analysis run not found')
@@ -260,6 +261,18 @@ class Store:
   return affected
  def stale_events(self,operation_id):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
+ def create_evaluation_run(self, run):
+  with self.db:
+   self.db.execute('''INSERT INTO evaluation_run (evaluation_run_id,repository_id,target_commit,snapshot_id,tool_version,config_version,golden_set_version,status,metrics_json,threshold_results_json,report_uri,error_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''', (run['evaluation_run_id'],run['repository_id'],run['target_commit'],run['snapshot_id'],run['tool_version'],run['config_version'],run['golden_set_version'],run['status'],self.enc(run.get('metrics',{})),self.enc(run.get('threshold_results',{})),run.get('report_uri'),self.enc(run['error']) if run.get('error') is not None else None))
+  return self.get_evaluation_run(run['evaluation_run_id'])
+ def add_evaluation_sample_result(self, run_id, sample):
+  with self.db:
+   self.db.execute('''INSERT INTO evaluation_sample_result (evaluation_run_id,sample_id,status,latency_ms,token_cost,expected_json,actual_json,failure_json) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(evaluation_run_id,sample_id) DO UPDATE SET status=excluded.status,latency_ms=excluded.latency_ms,token_cost=excluded.token_cost,expected_json=excluded.expected_json,actual_json=excluded.actual_json,failure_json=excluded.failure_json''', (run_id,sample['sample_id'],sample.get('status','passed'),sample.get('latency_ms'),sample.get('token_cost'),self.enc(sample.get('expected_node_ids',[])),self.enc(sample.get('actual_node_ids',[])),self.enc(sample['failure']) if sample.get('failure') else None))
+ def get_evaluation_run(self, run_id):
+  row=self.db.execute('SELECT * FROM evaluation_run WHERE evaluation_run_id=?',(run_id,)).fetchone()
+  if not row:return None
+  result=self.dec(row); result['samples']=[self.dec(item) for item in self.db.execute('SELECT * FROM evaluation_sample_result WHERE evaluation_run_id=? ORDER BY sample_id',(run_id,))]
+  return result
  def validate_manifest(self,manifest_id):
   from .validators import ValidationError
   manifest=self.artifact_manifest(manifest_id)
@@ -308,6 +321,10 @@ class Store:
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
   if file_path:q+=' AND file_path=?'; a.append(file_path)
+  return [self.dec(r) for r in self.db.execute(q,a)]
+ def edges(self,c,ids=None):
+  q='SELECT * FROM edge WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
+  if ids:q+=f" AND edge_id IN ({','.join('?'*len(ids))})"; a+=ids
   return [self.dec(r) for r in self.db.execute(q,a)]
  def get_nodes(self,c,ids,file_path=None): return [NodeRecord.from_record(row) for row in self.nodes(c,ids,file_path)]
  def evidence(self,c,ids):

@@ -39,3 +39,6 @@
 ## Uncertainty Rules
 
 `candidate`、`ai_inferred`、`stale`、缺失 Evidence、`truncated` 和 `degraded` 必须原样保留并显式展示。不得把候选结果、AI 推断或部分闭包自动表达为 confirmed fact。未注册能力使用 `status=unsupported`，不能伪造空列表或成功结果。
+### Current Admin Boundary
+
+The registered Admin surface is limited to orchestration of existing MCP tools. `snapshot_list`, `snapshot_switch`, `snapshot_delete`, `stale_mapping_cleanup`, `health_check`, `export_json`, and `export_csv` return the structured `unsupported` result with `UNSUPPORTED_OPERATION`; callers must not infer direct database access.
