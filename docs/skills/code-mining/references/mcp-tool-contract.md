@@ -22,3 +22,5 @@ directly.
 ## MCP boundary
 
 The skill invokes Storage MCP only through `tools/call`. It must not import `code_context_storage_mcp.store`, handler modules, migrations, or SQLite files. Tool names, input schemas, and successful response objects are the compatibility boundary; the server's router and handler modules are internal implementation details.
+
+The Storage MCP implementation uses FastMCP internally. This is not part of the Skill contract. Skills must depend only on MCP `tools/list` and `tools/call`, stable Tool schemas, and successful response objects.

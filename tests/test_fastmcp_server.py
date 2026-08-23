@@ -1,6 +1,7 @@
 import asyncio
 
 from code_context_storage_mcp.fastmcp_server import create_mcp_server
+from code_context_storage_mcp.tool_definitions import TOOL_DEFINITIONS
 
 
 EXPECTED_TOOLS = {
@@ -29,6 +30,10 @@ def test_fastmcp_registers_all_storage_tools():
     tools = asyncio.run(server.list_tools())
 
     assert {tool.name for tool in tools} == EXPECTED_TOOLS
+    for tool in tools:
+        expected = TOOL_DEFINITIONS[tool.name]["inputSchema"]
+        assert tool.parameters["required"] == expected["required"]
+        assert set(tool.parameters["properties"]) == set(expected["properties"])
 
 
 def test_fastmcp_tool_calls_router(monkeypatch):

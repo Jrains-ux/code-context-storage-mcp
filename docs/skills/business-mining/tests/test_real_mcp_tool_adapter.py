@@ -44,6 +44,11 @@ def test_business_mining_adapter_completes_the_nine_tool_flow(tmp_path):
         env=environment,
     )
     try:
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}}) + "\n")
+        server.stdin.flush()
+        json.loads(server.stdout.readline())
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}) + "\n")
+        server.stdin.flush()
         for request_id, (name, arguments) in enumerate(
             (
                 ("code_facts_commit", {"context": context, "nodes": [node], "evidence": [evidence]}),

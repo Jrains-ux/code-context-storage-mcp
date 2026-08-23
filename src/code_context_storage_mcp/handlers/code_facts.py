@@ -1,4 +1,5 @@
 from ..services.semantic_index import SemanticIndex
+from ..entities import EdgeRecord, EvidenceRecord, NodeRecord, SemanticRecord
 from ..validators import context, validate_edge, validate_evidence, validate_node, validate_semantic, ValidationError
 from . import Handler
 
@@ -23,7 +24,7 @@ class CodeFactsHandler(Handler):
         c = arguments["context"]
         written = self._write_idempotently(
             "code_facts_commit", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.atomic_facts(arguments.get("nodes", []), arguments.get("evidence", [])) or {
+            lambda: (self.store.save_code_facts(tuple(NodeRecord.from_record(item) for item in arguments.get("nodes", [])), tuple(EvidenceRecord.from_record(item) for item in arguments.get("evidence", []))) or {
                 "committed": True,
                 "node_ids": [item["node_id"] for item in arguments.get("nodes", [])],
                 "evidence_ids": [item["evidence_id"] for item in arguments.get("evidence", [])],
@@ -42,7 +43,7 @@ class CodeFactsHandler(Handler):
         self.validate_edges(arguments); c = arguments["context"]
         return self._write_idempotently(
             "edge_batch_upsert", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.atomic_edges(arguments["edges"]) or {
+            lambda: (self.store.save_edges(tuple(EdgeRecord.from_record(item) for item in arguments["edges"])) or {
                 "committed": True, "edge_ids": [item["edge_id"] for item in arguments["edges"]], "rejected": []
             }),
         )
@@ -56,7 +57,7 @@ class CodeFactsHandler(Handler):
         self.validate_semantics(arguments); c = arguments["context"]
         return self._write_idempotently(
             "node_semantic_batch_upsert", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.atomic_semantics(arguments["semantics"]) or {
+            lambda: (self.store.save_semantics(tuple(SemanticRecord.from_record(item) for item in arguments["semantics"])) or {
                 "committed": True,
                 "semantic_ids": [item["semantic_id"] for item in arguments["semantics"]],
                 "fts": self.index.rebuild(c["repository_id"], c["target_commit"]),

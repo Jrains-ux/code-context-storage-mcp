@@ -62,15 +62,32 @@ def main():
         print("ERROR: missing required parameters: " + ", ".join(missing), file=sys.stderr)
         return 2
 
-    result = subprocess.run(command_parts, input=json.dumps(request) + "\n", text=True, capture_output=True, encoding="utf-8")
-    if result.returncode:
-        print(result.stderr, file=sys.stderr)
-        return result.returncode
+    handshake = {"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "business-mining", "version": "1"}}}
+    initialized = {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}
+    process = subprocess.Popen(
+        command_parts,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     try:
-        response = json.loads(result.stdout)
+        process.stdin.write(json.dumps(handshake) + "\n")
+        process.stdin.flush()
+        json.loads(process.stdout.readline())
+        process.stdin.write(json.dumps(initialized) + "\n")
+        process.stdin.write(json.dumps(request) + "\n")
+        process.stdin.flush()
+        response = json.loads(process.stdout.readline())
     except json.JSONDecodeError:
         print("ERROR: MCP bridge returned invalid JSON", file=sys.stderr)
         return 1
+    finally:
+        process.stdin.close()
+        process.terminate()
+        process.wait(timeout=5)
     if response.get("error") or response.get("jsonrpc") != "2.0" or "result" not in response:
         print(json.dumps(response.get("error") or {"message": "invalid MCP response"}), file=sys.stderr)
         return 1

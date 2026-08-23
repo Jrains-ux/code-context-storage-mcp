@@ -1,5 +1,10 @@
 import json, sqlite3
 from pathlib import Path
+from .entities import (
+ EvidenceRecord, NodeRecord, EdgeRecord, SemanticRecord, BusinessScopeRecord,
+ BusinessDomainRecord, BusinessConceptRecord, BusinessDirectoryRecord,
+ BusinessContextRecord, BusinessMappingRecord, BusinessCoverageRecord,
+)
 ROOT=Path(__file__).resolve().parents[2]
 class Store:
  def __init__(self,database):
@@ -26,20 +31,31 @@ class Store:
   with self.db:
    for e in evidence:self._insert('evidence',e,'evidence_id')
    for n in nodes:self._insert('node',n,'node_id')
+ def save_code_facts(self,nodes,evidence): self.atomic_facts([item.to_record() for item in nodes],[item.to_record() for item in evidence])
+ def save_evidence(self,evidence):
+  with self.db:self._insert('evidence',evidence.to_record(),'evidence_id')
+ def save_node(self,node):
+  with self.db:self._insert('node',node.to_record(),'node_id')
  def atomic_edges(self,edges):
   with self.db:
    for e in edges:self._insert('edge',e,'edge_id')
+ def save_edges(self,edges): self.atomic_edges([item.to_record() for item in edges])
+ def save_edge(self,edge): self.save_edges((edge,))
  def atomic_semantics(self,ss):
   with self.db:
    for s in ss:self._insert('node_semantic',s,'semantic_id')
+ def save_semantics(self,semantics): self.atomic_semantics([item.to_record() for item in semantics])
+ def save_semantic(self,semantic): self.save_semantics((semantic,))
  def atomic_business_directory(self,directory):
   with self.db:
    for record in directory['scopes']:self._insert('business_scope',record,'scope_id')
    for record in directory['domains']:self._insert('business_domain',record,'domain_id')
    for record in directory['concepts']:self._insert('business_concept',record,'concept_id')
+ def save_business_directory(self,scopes,domains,concepts): self.atomic_business_directory({'scopes':[item.to_record() for item in scopes],'domains':[item.to_record() for item in domains],'concepts':[item.to_record() for item in concepts]})
  def atomic_business_contexts(self,contexts):
   with self.db:
    for record in contexts:self._insert('business_context',record,'context_id')
+ def save_business_contexts(self,contexts): self.atomic_business_contexts([item.to_record() for item in contexts])
  def atomic_business_mappings(self,mappings):
   with self.db:
    for mapping in mappings:
@@ -47,9 +63,11 @@ class Store:
     self.db.execute('DELETE FROM biz_mapping_step WHERE mapping_id=?',(mapping['mapping_id'],))
     for step in sorted(mapping['steps'],key=lambda item:item['order']):
      self._insert('biz_mapping_step',{**step,'mapping_id':mapping['mapping_id'],'step_order':step['order']},('mapping_id','step_id'))
+ def save_business_mapping(self,mapping): self.atomic_business_mappings([mapping.to_record()])
  def record_business_coverage(self,coverage):
   with self.db:self._insert('business_coverage',coverage,'coverage_id')
   return coverage['coverage_id']
+ def save_business_coverage(self,coverage): return self.record_business_coverage(coverage.to_record())
  def upsert(self,table,record):
   return self._insert(table,record,{'node':'node_id','edge':'edge_id','evidence':'evidence_id','node_semantic':'semantic_id'}[table])
  def rebuild_fts(self,repository_id,target_commit,include_statuses=None):
@@ -90,8 +108,10 @@ class Store:
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
   if file_path:q+=' AND file_path=?'; a.append(file_path)
   return [self.dec(r) for r in self.db.execute(q,a)]
+ def get_nodes(self,c,ids,file_path=None): return [NodeRecord.from_record(row) for row in self.nodes(c,ids,file_path)]
  def evidence(self,c,ids):
   q=f"SELECT * FROM evidence WHERE repository_id=? AND source_revision=? AND evidence_id IN ({','.join('?'*len(ids))})"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*ids])]
+ def get_evidence(self,c,ids): return [EvidenceRecord.from_record(row) for row in self.evidence(c,ids)]
  def evidence_ids(self,c):
   return {row[0] for row in self.db.execute('SELECT evidence_id FROM evidence WHERE repository_id=? AND source_revision=?',(c['repository_id'],c['target_commit']))}
  def edge_ids(self,c):
@@ -99,6 +119,9 @@ class Store:
  def business_directory(self,c):
   def rows(table):return [self.dec(row) for row in self.db.execute(f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
   return {'scopes':rows('business_scope'),'domains':rows('business_domain'),'concepts':rows('business_concept')}
+ def get_business_directory(self,c):
+  directory=self.business_directory(c)
+  return BusinessDirectoryRecord(tuple(BusinessScopeRecord.from_record(row) for row in directory['scopes']),tuple(BusinessDomainRecord.from_record(row) for row in directory['domains']),tuple(BusinessConceptRecord.from_record(row) for row in directory['concepts']))
  def business_contexts(self,c):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM business_context WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
  def business_mappings(self,c,mapping_ids=None):

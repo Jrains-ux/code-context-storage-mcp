@@ -2,6 +2,7 @@ from ..validators import (
     context, validate_business_candidates, validate_business_contexts,
     validate_business_coverage, validate_business_directory, validate_business_mapping,
 )
+from ..entities import BusinessConceptRecord, BusinessContextRecord, BusinessCoverageRecord, BusinessDomainRecord, BusinessMappingRecord, BusinessScopeRecord
 from . import Handler
 
 
@@ -17,7 +18,7 @@ class BusinessRecordsHandler(Handler):
         validate_business_directory(directory, c, self.store.evidence_ids(c))
         return self._write_idempotently(
             "business_directory_batch_upsert", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.atomic_business_directory(directory) or {
+            lambda: (self.store.save_business_directory(tuple(BusinessScopeRecord.from_record(item) for item in directory["scopes"]), tuple(BusinessDomainRecord.from_record(item) for item in directory["domains"]), tuple(BusinessConceptRecord.from_record(item) for item in directory["concepts"])) or {
                 "committed": True,
                 "scope_ids": [item["scope_id"] for item in directory["scopes"]],
                 "domain_ids": [item["domain_id"] for item in directory["domains"]],
@@ -32,7 +33,7 @@ class BusinessRecordsHandler(Handler):
         validate_business_contexts(arguments["contexts"], c, concept_ids, node_ids, self.store.evidence_ids(c))
         return self._write_idempotently(
             "business_contexts_batch_upsert", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.atomic_business_contexts(arguments["contexts"]) or {
+            lambda: (self.store.save_business_contexts(tuple(BusinessContextRecord.from_record(item) for item in arguments["contexts"])) or {
                 "committed": True, "context_ids": [item["context_id"] for item in arguments["contexts"]]
             }),
         )
@@ -52,7 +53,7 @@ class BusinessRecordsHandler(Handler):
         c = self._validated_mappings(arguments)
         return self._write_idempotently(
             "business_mappings_batch_upsert", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.atomic_business_mappings(arguments["mappings"]) or {
+            lambda: ([self.store.save_business_mapping(BusinessMappingRecord.from_record(item)) for item in arguments["mappings"]] and {
                 "committed": True, "mapping_ids": [item["mapping_id"] for item in arguments["mappings"]]
             }),
         )
@@ -61,7 +62,7 @@ class BusinessRecordsHandler(Handler):
         c = arguments["context"]; context(c); validate_business_coverage(arguments["coverage"], c)
         return self._write_idempotently(
             "business_coverage_record", c, arguments, arguments.get("idempotency_key"),
-            lambda: (self.store.record_business_coverage(arguments["coverage"]) and {
+            lambda: (self.store.save_business_coverage(BusinessCoverageRecord.from_record(arguments["coverage"])) and {
                 "coverage_id": arguments["coverage"]["coverage_id"], "status": "recorded"
             }),
         )

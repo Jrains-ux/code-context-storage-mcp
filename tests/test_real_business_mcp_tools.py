@@ -9,6 +9,9 @@ from test_business_tools import payload
 def test_business_tools_against_real_server(tmp_path):
     env={**os.environ,"PYTHONPATH":str(Path(__file__).parents[1]/"src")}
     process=subprocess.Popen([sys.executable,"-m","code_context_storage_mcp.server","--database",str(tmp_path/"business.db")],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env)
+    process.stdin.write(json.dumps({"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}})+"\n")
+    process.stdin.flush(); json.loads(process.stdout.readline())
+    process.stdin.write(json.dumps({"jsonrpc":"2.0","method":"notifications/initialized","params":{}})+"\n"); process.stdin.flush()
     sequence=0
     def call(name,arguments):
         nonlocal sequence

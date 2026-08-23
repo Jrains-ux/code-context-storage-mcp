@@ -3,6 +3,9 @@ import json, os, subprocess, sys
 def test_all_code_mining_tools_against_real_server(tmp_path):
     db=tmp_path/'real.db'; env={**os.environ,'PYTHONPATH':str(__import__('pathlib').Path(__file__).parents[1]/'src')}
     proc=subprocess.Popen([sys.executable,'-m','code_context_storage_mcp.server','--database',str(db)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env)
+    proc.stdin.write(json.dumps({'jsonrpc':'2.0','id':'init','method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'test','version':'1'}}})+'\n')
+    proc.stdin.flush(); json.loads(proc.stdout.readline())
+    proc.stdin.write(json.dumps({'jsonrpc':'2.0','method':'notifications/initialized','params':{}})+'\n'); proc.stdin.flush()
     seq=0
     def call(name,args):
         nonlocal seq

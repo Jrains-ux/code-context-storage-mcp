@@ -21,12 +21,13 @@ def _register_tool(mcp: FastMCP, router: ToolRouter, definition: dict[str, Any])
             description=definition["description"],
             parameters=definition["inputSchema"],
             fn=dispatch,
+            run_in_thread=False,
         )
     )
 
 
 def create_mcp_server(store: Any) -> FastMCP:
-    mcp = FastMCP("code-context-storage-mcp")
+    mcp = FastMCP("code-context-storage-mcp", mask_error_details=True)
     router = ToolRouter(store)
     for definition in TOOL_DEFINITIONS.values():
         _register_tool(mcp, router, definition)
