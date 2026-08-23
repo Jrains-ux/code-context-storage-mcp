@@ -178,7 +178,8 @@ class Store:
  def analysis_run_for_operation(self,operation_id):
   row=self.db.execute('SELECT * FROM analysis_run WHERE operation_id=? ORDER BY created_at DESC LIMIT 1',(operation_id,)).fetchone()
   return self.dec(row) if row else None
- def update_analysis_run(self,run_id,status,phase,progress,error=None,checkpoint_id=None):
+ def update_analysis_run(self,run_id,status,phase='updated',progress=None,error=None,checkpoint_id=None,checkpoint=None):
+  progress = progress if progress is not None else (checkpoint or {})
   allowed={'pending':{'running'},'running':{'completed','failed','cancelled'},'failed':{'running'},'completed':set(),'cancelled':set()}
   current=self.analysis_run(run_id)
   if not current: raise ValueError('analysis run not found')
@@ -199,13 +200,16 @@ class Store:
    raise ValueError('manifest version context mismatch')
   with self.db:
    self.db.execute('''INSERT INTO artifact_manifest
-    (manifest_id,run_id,repository_id,target_commit,scope_json,config_version,status,manifest_hash,truncation_json)
-    VALUES (?,?,?,?,?,?,?,?,?)
+    (manifest_id,run_id,repository_id,target_commit,scope_json,config_version,parser_version,artifact_counts_json,coverage_json,validation_errors_json,status,manifest_hash,truncation_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(run_id,target_commit) DO UPDATE SET manifest_id=excluded.manifest_id,
-    scope_json=excluded.scope_json,config_version=excluded.config_version,status=excluded.status,
+    scope_json=excluded.scope_json,config_version=excluded.config_version,parser_version=excluded.parser_version,
+    artifact_counts_json=excluded.artifact_counts_json,coverage_json=excluded.coverage_json,
+    validation_errors_json=excluded.validation_errors_json,status=excluded.status,
     manifest_hash=excluded.manifest_hash,truncation_json=excluded.truncation_json''',
     (manifest['manifest_id'],manifest['run_id'],manifest['repository_id'],manifest['target_commit'],self.enc(manifest['scope']),
-     manifest['config_version'],manifest.get('status','staging'),manifest['manifest_hash'],self.enc(manifest.get('truncation',{}))))
+     manifest['config_version'],manifest.get('parser_version','unknown'),self.enc(manifest.get('artifact_counts',{})),
+     self.enc(manifest.get('coverage',{})),self.enc(manifest.get('validation_errors',[])),manifest.get('status','staging'),manifest['manifest_hash'],self.enc(manifest.get('truncation',{}))))
    for item in items:
     self.db.execute('''INSERT INTO artifact_item
       (manifest_id,artifact_id,artifact_type,object_id,file_path,content_hash,status,error_json,source_revision)
@@ -228,6 +232,32 @@ class Store:
      event['file_path'],event.get('previous_file_path'),event['reason'],self.enc(event.get('affected_objects',[]))))
   row=self.db.execute('SELECT * FROM stale_event WHERE event_id=?',(event['event_id'],)).fetchone()
   return self.dec(row)
+ def mark_stale_for_event(self,event):
+  paths=[event['file_path']]
+  if event.get('previous_file_path'): paths.append(event['previous_file_path'])
+  marks=','.join('?'*len(paths)); args=[event['repository_id'],event['target_commit'],*paths]
+  node_ids=[row[0] for row in self.db.execute(f'SELECT node_id FROM node WHERE repository_id=? AND target_commit=? AND file_path IN ({marks})',args)]
+  edge_ids=[]
+  if node_ids:
+   nm=','.join('?'*len(node_ids))
+   edge_ids=[row[0] for row in self.db.execute(f'SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=? AND (from_node_id IN ({nm}) OR to_node_id IN ({nm}))',[event['repository_id'],event['target_commit'],*node_ids,*node_ids])]
+   with self.db:
+    self.db.execute(f"UPDATE node SET stale=1,stale_reason=? WHERE node_id IN ({nm})",[event['reason'],*node_ids])
+    if edge_ids:
+     em=','.join('?'*len(edge_ids)); self.db.execute(f"UPDATE edge SET stale=1,stale_reason=? WHERE edge_id IN ({em})",[event['reason'],*edge_ids])
+    self.db.execute(f"UPDATE node_semantic SET status='stale',stale_reason=? WHERE repository_id=? AND target_commit=? AND node_id IN ({nm})",[event['reason'],event['repository_id'],event['target_commit'],*node_ids])
+  mappings=[]
+  for row in self.db.execute('SELECT mapping_id,nodes_json,edges_json FROM biz_mapping WHERE repository_id=? AND target_commit=?',(event['repository_id'],event['target_commit'])):
+   mapping_nodes={item if isinstance(item,str) else item.get('node_id') for item in json.loads(row[1])}
+   mapping_edges={item if isinstance(item,str) else item.get('edge_id') for item in json.loads(row[2])}
+   if set(node_ids) & mapping_nodes or set(edge_ids) & mapping_edges: mappings.append(row[0])
+  if mappings:
+   with self.db:
+    mm=','.join('?'*len(mappings)); self.db.execute(f"UPDATE biz_mapping SET status='stale',stale_reason=? WHERE mapping_id IN ({mm})",[event['reason'],*mappings])
+  affected=node_ids+edge_ids+mappings
+  with self.db:
+   self.db.execute('UPDATE stale_event SET affected_objects_json=? WHERE event_id=?',(self.enc(affected),event['event_id']))
+  return affected
  def stale_events(self,operation_id):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
  def validate_manifest(self,manifest_id):
@@ -266,7 +296,7 @@ class Store:
    current=self.active_snapshot(repository_id)
    current_id=current['snapshot_id'] if current else None
    if current_id != expected_parent_snapshot_id:
-    raise ValidationError('active snapshot parent mismatch','CAS_VERSION_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
+    raise ValidationError('active snapshot parent mismatch','SNAPSHOT_PARENT_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
    version=(current['version'] + 1) if current else 1
    self.db.execute("UPDATE snapshot_catalog SET status='published',published_at=CURRENT_TIMESTAMP WHERE snapshot_id=?",(snapshot_id,))
    if current_id:
@@ -287,6 +317,10 @@ class Store:
   return {row[0] for row in self.db.execute('SELECT evidence_id FROM evidence WHERE repository_id=? AND source_revision=?',(c['repository_id'],c['target_commit']))}
  def edge_ids(self,c):
   return {row[0] for row in self.db.execute('SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
+ def edges(self,c,ids):
+  if not ids: return []
+  marks=','.join('?'*len(ids))
+  return [self.dec(row) for row in self.db.execute(f'SELECT * FROM edge WHERE repository_id=? AND target_commit=? AND edge_id IN ({marks})',[c['repository_id'],c['target_commit'],*ids])]
  def business_directory(self,c):
   def rows(table):return [self.dec(row) for row in self.db.execute(f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
   return {'scopes':rows('business_scope'),'domains':rows('business_domain'),'concepts':rows('business_concept')}
