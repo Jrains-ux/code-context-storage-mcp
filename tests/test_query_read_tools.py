@@ -22,7 +22,7 @@ def _evidence(evidence_id, commit=COMMIT_A):
     return {
         "evidence_id": evidence_id,
         "repository_id": "orders",
-        "evidence_type": "ast_declaration",
+        "evidence_type": "source_range",
         "file_path": "orders.py",
         "start_line": 1,
         "end_line": 5,
@@ -128,7 +128,7 @@ def test_semantic_term_search_is_commit_isolated_and_reports_source(store):
     assert result["matches"][0]["semantic_status"] == "candidate"
     assert result["matches"][0]["semantic_source"] == "ai_inferred"
     assert result["target_commit"] == COMMIT_A
-    assert ToolRouter(store).dispatch("semantic_term_search", {"repository_id": "orders", "target_commit": COMMIT_B, "terms": ["timeout close"]})["matches"][0]["node_id"] == "timeout-handler-b"
+    assert ToolRouter(store).dispatch("semantic_term_search", {"repository_id": "orders", "target_commit": COMMIT_B, "terms": ["timeout close"]})["matches"] == []
 
 
 def test_query_read_tools_return_complete_snapshot_and_apply_filters(store):

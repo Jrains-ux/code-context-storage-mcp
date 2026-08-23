@@ -18,7 +18,7 @@ def node(node_id, path):
 def seed(store):
     for node_id, path in (("n1", "changed.py"), ("n2", "dependent.py")):
         store.upsert("node", node(node_id, path))
-        store.upsert("evidence", {"evidence_id": f"ev-{node_id}", "repository_id": "repo", "source_revision": "target", "evidence_type": "ast", "extractor": "test"})
+        store.upsert("evidence", {"evidence_id": f"ev-{node_id}", "repository_id": "repo", "source_revision": "target", "evidence_type": "source_range", "file_path": "changed.py", "start_line": 1, "end_line": 2, "extractor": "test"})
     store.upsert("edge", {"edge_id": "e1", "repository_id": "repo", "target_commit": "target", "from_node_id": "n1", "to_node_id": "n2", "edge_type": "calls", "semantics": {}, "evidence_level": "observed", "is_heuristic": False, "evidence_refs": ["ev-n1"]})
     store.upsert("node_semantic", {"semantic_id": "sem-1", "node_id": "n1", "repository_id": "repo", "target_commit": "target", "summary": "changed", "business_terms": [], "semantic_source": "human", "evidence_refs": ["ev-n1"], "status": "accepted"})
 

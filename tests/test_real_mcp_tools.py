@@ -12,7 +12,7 @@ def test_all_code_mining_tools_against_real_server(tmp_path):
         seq+=1; proc.stdin.write(json.dumps({'jsonrpc':'2.0','id':seq,'method':'tools/call','params':{'name':name,'arguments':args}})+'\n'); proc.stdin.flush()
         response=json.loads(proc.stdout.readline()); assert 'error' not in response, response; return json.loads(response['result']['content'][0]['text'])
     c={'repository_id':'r','target_commit':'c'}
-    ev={'evidence_id':'ev','repository_id':'r','evidence_type':'ast_declaration','file_path':'A.java','start_line':1,'end_line':3,'source_revision':'c','extractor':'test'}
+    ev={'evidence_id':'ev','repository_id':'r','evidence_type':'source_range','file_path':'A.java','start_line':1,'end_line':3,'source_revision':'c','extractor':'test'}
     node_a={'node_id':'a','repository_id':'r','kind':'Behavior','sub_kind':'method','name':'a','qualified_name':'A#a','signature':'void a()','file_path':'A.java','start_line':1,'end_line':3,'language':'java','payload':{'declaring_type':'A','parameter_types':[],'return_type':'void'},'evidence_refs':['ev'],'target_commit':'c'}
     node_b={**node_a,'node_id':'b','kind':'Data','sub_kind':'entity','name':'B','qualified_name':'B','file_path':'B.java','payload':{'data_kind':'entity'},'evidence_refs':['ev']}
     assert call('code_facts_validate',{**c,'context':c,'nodes':[node_a,node_b],'evidence':[ev]})['valid']
@@ -25,10 +25,10 @@ def test_all_code_mining_tools_against_real_server(tmp_path):
     sem={'semantic_id':'s1','node_id':'a','repository_id':'r','summary':'reads data','business_terms':[{'term':'data','normalized_term':'data','match_type':'exact','evidence_refs':['ev']}],'semantic_source':'ai_inferred','evidence_refs':['ev'],'status':'candidate','target_commit':'c'}
     assert call('node_semantic_validate',{'context':c,'semantics':[sem]})['valid']
     semantic_out=call('node_semantic_batch_upsert',{'context':c,'semantics':[sem],'idempotency_key':'sem-1'})
-    assert semantic_out['committed'] and semantic_out['fts']['indexed_semantics']==1
+    assert semantic_out['committed'] and semantic_out['fts']['indexed_semantics']==0
     assert call('semantic_fts_rebuild',{**c,'include_statuses':['candidate']})['indexed_semantics']==1
     graph=call('graph_context_get',{**c,'start_node_ids':['a'],'direction':'out','depth':1,'include':['node_semantics','evidence']})
-    assert graph['nodes'] and graph['edges'] and graph['node_semantics'] and graph['evidence']
+    assert graph['nodes'] and graph['edges'] and graph['node_semantics'] == [] and graph['evidence']
     sync_args={'context':c,'operation_id':'sync-1','baseline_commit':'base','target_commit':'c','changes':[{'status':'A','path':'new.py'}],'scope':{'paths':['.']},'config_version':'v1'}
     assert call('update',sync_args)['status']=='accepted'
     assert call('detect_conflicts',{'context':c,'operation_id':'sync-1'})['status']=='blocked'

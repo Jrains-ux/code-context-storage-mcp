@@ -20,7 +20,7 @@ def _evidence(evidence_id, commit=COMMIT_A):
     return {
         "evidence_id": evidence_id,
         "repository_id": "orders",
-        "evidence_type": "ast_declaration",
+        "evidence_type": "source_range",
         "file_path": "orders.py",
         "start_line": 1,
         "end_line": 5,

@@ -28,7 +28,7 @@ GRAPH_TRUNCATION_REASONS = {
 }
 CODE_FACT_TOOLS = [
     "code_facts_validate", "code_facts_commit", "edge_validate", "edge_batch_upsert",
-    "node_semantic_validate", "node_semantic_batch_upsert", "graph_context_get",
+    "node_semantic_validate", "node_semantic_batch_upsert", "semantic_confirm", "graph_context_get",
     "node_batch_get", "evidence_batch_get", "semantic_fts_rebuild",
 ]
 BUSINESS_TOOLS = [

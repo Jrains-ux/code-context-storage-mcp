@@ -13,12 +13,13 @@ class GraphReadsHandler(Handler):
         limit = arguments.get("limit", 20)
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
             raise ValidationError("limit must be between 1 and 100")
-        statuses = arguments.get("include_statuses", ["candidate", "accepted"])
+        statuses = arguments.get("include_statuses")
+        if statuses is None: statuses = ["accepted"]
         if not isinstance(statuses, list) or not statuses or any(status not in {"candidate", "accepted"} for status in statuses):
             raise ValidationError("include_statuses must contain candidate or accepted")
         matches = self.store.semantic_terms({"repository_id": repository_id, "target_commit": target_commit}, terms, arguments.get("concept_id"), arguments.get("node_ids"), statuses, limit)
         matched_terms = {item["query_term"] for item in matches}
-        return {"matches": matches, "unmatched_terms": [term for term in terms if term.strip().lower() not in matched_terms], "truncated": len(matches) >= limit, "repository_id": repository_id, "target_commit": target_commit}
+        return {"matches": matches, "unmatched_terms": [term for term in terms if term.strip().lower() not in matched_terms], "truncated": len(matches) >= limit, "repository_id": repository_id, "target_commit": target_commit, "result_class": "candidate_structure" if "candidate" in statuses else "accepted_semantics"}
 
     def rebuild_semantic_index(self, arguments):
         repository_id = arguments["repository_id"]; target_commit = arguments["target_commit"]

@@ -6,7 +6,7 @@ from code_context_storage_mcp.contracts import TOOLS
 
 def facts():
  c={'repository_id':'r','target_commit':'c'}
- e={'evidence_id':'ev','repository_id':'r','evidence_type':'ast','source_revision':'c','extractor':'parser'}
+ e={'evidence_id':'ev','repository_id':'r','evidence_type':'source_range','file_path':'C.java','start_line':1,'end_line':2,'source_revision':'c','extractor':'parser'}
  n={'node_id':'n','repository_id':'r','kind':'Behavior','sub_kind':'method','name':'m','qualified_name':'C#m','signature':'void m()','file_path':'C.java','start_line':1,'end_line':2,'language':'java','payload':{'declaring_type':'C','parameter_types':[],'return_type':'void'},'evidence_refs':['ev'],'target_commit':'c'}
  return c,e,n
 
@@ -15,7 +15,7 @@ def test_tool_catalog_preserves_all_mining_tools():
  assert set(TOOL_DEFINITIONS) == {
   'code_facts_validate', 'code_facts_commit', 'edge_validate',
   'edge_batch_upsert', 'node_semantic_validate',
-  'node_semantic_batch_upsert', 'semantic_fts_rebuild',
+  'node_semantic_batch_upsert', 'semantic_confirm', 'semantic_fts_rebuild',
   'node_batch_get', 'evidence_batch_get', 'graph_context_get',
   'business_candidates_validate', 'business_directory_batch_upsert',
   'business_contexts_batch_upsert', 'business_mappings_validate',
@@ -26,7 +26,7 @@ def test_tool_catalog_preserves_all_mining_tools():
  }
 
 def test_tools_are_narrow_and_schematized():
- assert len(TOOLS)==26
+ assert len(TOOLS)==27
  assert all(TOOL_DEFINITIONS[x]['inputSchema']['type']=='object' and TOOL_DEFINITIONS[x]['inputSchema']['required'] for x in TOOLS)
 
 
@@ -55,8 +55,8 @@ def test_invalid_payload_and_semantic_status_are_rejected(tmp_path):
  handle(s,'code_facts_commit',{'context':c,'evidence':[e],'nodes':[n]})
  sem={'semantic_id':'s','node_id':'n','repository_id':'r','summary':'x','business_terms':[{'term':'x','normalized_term':'x','match_type':'exact','evidence_refs':['ev']}],'semantic_source':'ai_inferred','evidence_refs':['ev'],'status':'candidate','target_commit':'c'}
  out=handle(s,'node_semantic_batch_upsert',{'context':c,'semantics':[sem]})
- assert out['committed'] and out['fts']['indexed_semantics']==1
- assert s.search('r','x')[0]['semantic_status']=='candidate'
+ assert out['committed'] and out['fts']['indexed_semantics']==0
+ assert s.search('r','x')==[]
  try: handle(s,'node_semantic_validate',{'context':c,'semantics':[{**sem,'status':'accepted'}]})
  except Exception: pass
  else: assert False

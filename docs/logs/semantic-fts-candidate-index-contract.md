@@ -14,3 +14,6 @@ Coverage reports distinguish semantic generation from index generation:
   "semantic_fts_coverage": {"candidate_semantics": 196, "indexed_semantics": 196, "unindexed_semantics": 0}
 }
 ```
+`semantic_fts` is the public semantic-search contract name. The current SQLite implementation uses the internal derived table `semantic_term_index`; callers must use the handler response fields rather than depending on that table name.
+
+The default source is `node_semantic.status=accepted AND stale=0`, with the related `node.stale=0` condition. Candidate records are returned only when `include_statuses` explicitly contains `candidate`; responses retain `semantic_status=candidate` and classify the result as `candidate_structure`. Default responses are classified as `accepted_semantics`.
