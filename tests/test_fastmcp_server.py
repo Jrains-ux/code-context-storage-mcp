@@ -21,6 +21,10 @@ EXPECTED_TOOLS = {
     "business_mappings_validate",
     "business_mappings_batch_upsert",
     "business_coverage_record",
+    "business_directory_get",
+    "business_context_list",
+    "business_mapping_list",
+    "semantic_term_search",
 }
 
 
@@ -34,6 +38,9 @@ def test_fastmcp_registers_all_storage_tools():
         expected = TOOL_DEFINITIONS[tool.name]["inputSchema"]
         assert tool.parameters["required"] == expected["required"]
         assert set(tool.parameters["properties"]) == set(expected["properties"])
+    by_name = {tool.name: tool for tool in tools}
+    assert "terms" in by_name["semantic_term_search"].parameters["required"]
+    assert "context_id" in by_name["business_mapping_list"].parameters["required"]
 
 
 def test_fastmcp_tool_calls_router(monkeypatch):
