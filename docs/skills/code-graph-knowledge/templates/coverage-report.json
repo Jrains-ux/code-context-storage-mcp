@@ -1,0 +1,11 @@
+{
+  "selected": [],
+  "produced": [],
+  "failed": [],
+  "omitted": [],
+  "evidence_coverage": {
+    "referenced": 0,
+    "resolved": 0,
+    "unresolved": 0
+  }
+}

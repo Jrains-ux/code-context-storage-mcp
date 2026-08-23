@@ -1,0 +1,14 @@
+{
+  "run_id": "{{run_id}}",
+  "version": "1.0.0",
+  "repository_id": "{{repository_id}}",
+  "target_commit": "{{target_commit}}",
+  "owner_skill": "code-graph-knowledge",
+  "stage": "{{stage}}",
+  "status": "{{status}}",
+  "attempts": 0,
+  "documents": [],
+  "failures": [],
+  "truncated": false,
+  "next_action": "return_to_caller"
+}
