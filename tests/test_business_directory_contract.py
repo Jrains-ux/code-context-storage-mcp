@@ -6,7 +6,7 @@ def test_business_directory_round_trips_contract_fields(tmp_path):
     store = Store(tmp_path / "directory.db")
     router = ToolRouter(store)
     context = {"repository_id": "orders", "target_commit": "a" * 40}
-    evidence = {"evidence_id": "ev-directory", "repository_id": "orders", "evidence_type": "source", "source_revision": "a" * 40, "extractor": "test"}
+    evidence = {"evidence_id": "ev-directory", "repository_id": "orders", "evidence_type": "source_range", "file_path": "orders.py", "start_line": 1, "end_line": 2, "source_revision": "a" * 40, "extractor": "test"}
     router.dispatch("code_facts_commit", {"context": context, "nodes": [], "evidence": [evidence]})
     common = {**context, "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-directory"]}
     directory = {
