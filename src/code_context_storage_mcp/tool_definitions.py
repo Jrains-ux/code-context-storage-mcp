@@ -31,10 +31,11 @@ for _name in TOOLS:
             "edge_budget": {"type": "integer", "minimum": 1, "maximum": 2000},
             "stop_sub_kinds": {"type": "array", "items": {"type": "string"}},
             "include": {"type": "array", "items": {"enum": ["node_semantics", "evidence"]}},
+            "snapshot_id": {"type": "string"},
         }
         _required = ["repository_id", "target_commit", "start_node_ids"]
     elif _name == "node_batch_get":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "file_path": {"type": "string"}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "file_path": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "node_ids"]
     elif _name == "semantic_fts_rebuild":
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}}
@@ -55,16 +56,16 @@ for _name in TOOLS:
         _props = _context_properties() | {"coverage": {"type": "object"}, "idempotency_key": {"type": "string"}}
         _required = ["context", "coverage"]
     elif _name == "business_directory_get":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit"]
     elif _name == "business_context_list":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit"]
     elif _name == "business_mapping_list":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "context_id": {"type": "string"}, "mapping_ids": {"type": "array", "items": {"type": "string"}}, "document_type": {"type": "string"}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "context_id": {"type": "string"}, "mapping_ids": {"type": "array", "items": {"type": "string"}}, "document_type": {"type": "string"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "context_id"]
     elif _name == "semantic_term_search":
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "terms": {"type": "array", "items": {"type": "string"}}, "concept_id": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "terms": {"type": "array", "items": {"type": "string"}}, "concept_id": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "terms"]
     elif _name == "update":
         _props = _context_properties() | {"operation_id": {"type": "string"}, "baseline_commit": {"type": "string"}, "target_commit": {"type": "string"}, "changes": {"type": "array", "items": {"type": "object"}}, "scope": {"type": "object"}, "config_version": {"type": "string"}, "idempotency_key": {"type": "string"}}
@@ -79,6 +80,6 @@ for _name in TOOLS:
         _props = _context_properties() | {"operation_id": {"type": "string"}}
         _required = ["context"]
     else:
-        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}}
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}, "snapshot_id": {"type": "string"}}
         _required = ["repository_id", "target_commit", "evidence_ids"]
     TOOL_DEFINITIONS[_name] = _definition(_name, _required, _props)

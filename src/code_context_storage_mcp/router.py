@@ -1,5 +1,6 @@
 from .contracts import TOOLS
 from .validators import ValidationError
+from .errors import UnknownMethodError
 from .handlers.code_facts import CodeFactsHandler
 from .handlers.graph_reads import GraphReadsHandler
 from .handlers.business_records import BusinessRecordsHandler
@@ -47,5 +48,5 @@ class ToolRouter:
 
     def dispatch(self, tool_name, arguments):
         if tool_name not in TOOLS or tool_name not in self._mapping:
-            raise ValidationError("unknown tool", "unknown_tool")
+            raise UnknownMethodError(tool_name)
         return self._mapping[tool_name](arguments)

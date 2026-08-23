@@ -1,9 +1,10 @@
 import hashlib
 import json
+import uuid
 
 
 class IdempotencyConflict(ValueError):
-    code = "idempotency_conflict"
+    code = "IDEMPOTENCY_CONFLICT"
     retryable = False
 
     def __init__(self, message="idempotency key was used with a different payload"):
@@ -45,3 +46,15 @@ class IdempotencyRegistry:
             payload_sha256(arguments),
             result,
         )
+
+    def claim(self, tool_name, repository_id, target_commit, client_key, arguments, owner_id=None):
+        digest = payload_sha256(arguments)
+        return self.store.claim_idempotency(
+            tool_name, repository_id, target_commit, client_key, digest, owner_id or uuid.uuid4().hex
+        )
+
+    def complete(self, tool_name, repository_id, target_commit, client_key, owner_id, result):
+        return self.store.complete_idempotency(tool_name, repository_id, target_commit, client_key, owner_id, result)
+
+    def fail(self, tool_name, repository_id, target_commit, client_key, owner_id, error):
+        return self.store.fail_idempotency(tool_name, repository_id, target_commit, client_key, owner_id, error)

@@ -32,9 +32,9 @@ def validate_artifact_item(item, target_commit):
     if item["status"] == "failed" and not item.get("error"): raise ValidationError("failed artifact requires error")
 
 def context(ctx, keys=("repository_id", "target_commit")):
-    if not isinstance(ctx, dict): raise ValidationError("context must be an object")
+    if not isinstance(ctx, dict): raise ValidationError("context must be an object", "CONTEXT_REQUIRED")
     missing=[k for k in keys if not ctx.get(k)]
-    if missing: raise ValidationError("missing context: "+", ".join(missing), details={"missing":missing})
+    if missing: raise ValidationError("missing context: "+", ".join(missing), "CONTEXT_REQUIRED", {"missing":missing})
 
 def _obj(value, field):
     if not isinstance(value, dict): raise ValidationError(f"{field} must be object")
