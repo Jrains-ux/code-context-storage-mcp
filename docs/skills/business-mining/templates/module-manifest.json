@@ -1,1 +1,1 @@
-{"run_id":"<run-id>","repository_id":"<repository>","target_commit":"<full-sha>","module_id":"<module-id>","owner_skill":"business-mining","status":"pending","task_ids":[],"input_artifacts":[],"failure_reason":null}
+{"run_id":"<run-id>","repository_id":"<repository>","target_commit":"<full-sha>","module_id":"<module-id>","owner_skill":"business-mining","status":"pending","task_ids":[],"task_manifest_paths":[],"input_artifacts":[],"completed_code_mining_manifest_path":"code-mining/modules/<module-id>/manifest.json","failure_reason":null}

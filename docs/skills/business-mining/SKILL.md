@@ -9,7 +9,7 @@ tools: Read, Write, Edit, Bash, Grep, Glob, Agent
 
 ## Scope
 
-Business Mining consumes both Code Mining handoffs: its Module/Task Manifests, decision ledgers, file analysis artifacts, process logs, failures, and coverage reports; and the same-commit physical facts read through MCP: `node`, `edge`, `evidence`, and `node_semantic`.
+Business Mining starts only when Mining Skill has confirmed all selected Code Mining modules completed at one commit. It consumes both Code Mining handoffs: its Module/Task Manifests, decision ledgers, file analysis artifacts, process logs, failures, and coverage reports; and the same-commit physical facts read through MCP: `node`, `edge`, `evidence`, and `node_semantic`.
 
 It writes only under `<repository_path>/docs/code-context/<repository_id>/<target_commit>/business-mining/` and uses MCP only for read-only graph context and business-layer validation/persistence. It does not create Node/Edge records, update physical payloads, define Node Rules, change modules, write `semantic_fts`, or mark a business mapping `accepted`.
 
@@ -44,7 +44,8 @@ This skill has one operation: mine business knowledge for selected completed Mod
 - Each stage writes JSON plus an append-only process-log entry before another Agent uses it. Conversation memory is not a handoff.
 - A business conclusion must cite evidence. AI-created records use `source=ai_inferred` and `status=candidate`.
 - Module is an execution and coverage boundary, not a business boundary. Contexts and mappings may span modules at the same commit.
-- Each Task must write `source-read-plan.json` before inference, then read every planned complete immutable file only with `git show <target_commit>:<path>`. Each read must create a completed `source-investigation/<investigation_id>.json` and append `process-log.md`; a Task cannot complete until every planned file and every mapping step is traceable to a completed investigation and Evidence.
+- Each Task must write `tasks/<task_id>/source-read-plan.json` before inference, then read every planned complete immutable file only with `git show <target_commit>:<path>`. Each read must create a completed `source-investigation/<investigation_id>.json` and append `process-log.md`; a Task cannot complete until every planned file and every mapping step is traceable to a completed investigation and Evidence. Tasks never share or overwrite source plans.
+- `business-mining/run-manifest.json` records only local Business Mining stages and references `mining/run-manifest.json`; Mining retains authoritative cross-Skill state.
 - Source inspection cannot create Node or Edge facts, alter `node.payload`, or replace the target commit with working-tree content. A missing physical relation is written to `unresolved_physical_fact_gaps` for Code Mining.
 - A Task is a business candidate/context/subgraph, never a mechanical file split. Run at most one child Agent at a time; retry failures at most five times.
 - Completion is prohibited until validation, persistence, process logs, and coverage reports succeed.

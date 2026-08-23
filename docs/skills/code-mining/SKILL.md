@@ -9,7 +9,7 @@ tools: Read, Write, Edit, Bash, Grep, Glob, Agent
 
 ## Scope
 
-Use this skill after the current Bootstrap Skill run has generated the Global Manifest and valid `settings/node-rules.json`. Code Mining selects a module from the Global Manifest and materializes its own Module Manifest; it may not change the module boundary or move files between modules. A serial AI child agent then reads one complete file at a time and creates Nodes, Evidence, a decision ledger, edges, and candidate semantics.
+Use this skill after Mining Skill has validated the current Bootstrap handoff and requested one module. Code Mining selects that module from the Global Manifest and materializes its own Module Manifest; it may not change the module boundary or move files between modules. A serial AI child agent then reads one complete file at a time and creates Nodes, Evidence, a decision ledger, edges, and candidate semantics.
 
 Do not use it to discover rules, directly access storage tables, or accept/reject semantics. Code Mining submits `node_semantic(status=candidate)`; Storage MCP automatically derives `semantic_fts` after a successful semantic upsert. Code Mining must never write the derived index directly.
 
@@ -36,7 +36,7 @@ This skill has one operation: mine one module. Read [function/mine-module.md](fu
 
 ## Output Location
 
-Write artifacts only under `<repository_path>/docs/code-context/<repository_id>/<target_commit>/code-mining/`. Read Bootstrap handoff artifacts only from the sibling `bootstrap/` directory. Business Mining consumes Module/Task Manifests, decision ledgers, analysis results, process logs, failure records, and coverage reports from this directory read-only. See [Skill Output Contract](../../skill-output-contract.md).
+Write artifacts only under `<repository_path>/docs/code-context/<repository_id>/<target_commit>/code-mining/`. Read Bootstrap handoff artifacts only from the sibling `bootstrap/` directory. Mining Skill is the external orchestrator: Code Mining returns its module status to Mining and never invokes Business Mining or writes `mining/**` or `business-mining/**`. Business Mining consumes Module/Task Manifests, decision ledgers, analysis results, process logs, failure records, and coverage reports from this directory read-only. See [Skill Output Contract](../../skill-output-contract.md).
 
 ## Gotchas
 
@@ -44,5 +44,6 @@ Write artifacts only under `<repository_path>/docs/code-context/<repository_id>/
 - Read source only with `git show <target_commit>:<relative-path>`; never use mutable working-tree content.
 - Node discovery is AI-owned but rule-bound. AI must create Nodes only under confirmed Node Definition Rules and must record a decision for every identified source candidate.
 - Every stage must write a durable process handoff artifact before the next stage begins. Later Agents read the process log and stage artifacts; they must not rely on prior conversation memory.
+- `code-mining/process-log.md` records run/module aggregation and completion. `code-mining/artifacts/<module_id>/<file_id>/process-log.md` records the file-stage handoff; neither replaces the other.
 - Every AI edge is `active`, `ai_inferred`, and `is_heuristic=true`; it must satisfy the relation matrix and cite evidence.
 - A file is not complete until node extraction, edge analysis, and candidate semantic generation all succeed.

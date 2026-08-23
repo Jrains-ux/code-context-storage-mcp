@@ -13,15 +13,13 @@ Collect these inputs before changing files:
 | `include_paths` | no | Relative paths to include; default is supported source files in the repository. |
 | `exclude_paths` | no | Relative paths to exclude. |
 | `languages` / `parser_config` | no | Supported language and parser configuration. |
-| Mining Skill location | yes | Readable instruction file and declared artifact/status contract. |
 
 ## Preconditions
 
 1. Confirm `repository_path` is a Git worktree: `git -C <repository_path> rev-parse --show-toplevel`.
 2. Resolve `source_ref` to one commit: `git -C <repository_path> rev-parse <source_ref>^{commit}`.
 3. Verify the working tree does not affect the selected revision. Scan source files from `target_commit`, not uncommitted content.
-4. Verify the Mining Skill is readable and states how it writes artifacts and updates the assigned module manifest.
-5. Verify the templates, contract, and validator listed in [../SKILL.md](../SKILL.md) exist.
+4. Verify the templates, contract, and validator listed in [../SKILL.md](../SKILL.md) exist.
 
 Stop before dispatch if any precondition fails.
 
@@ -45,15 +43,12 @@ Stop before dispatch if any precondition fails.
    python scripts/validate_manifests.py --run-directory <repository_path>/docs/code-context/<repository_id>/<target_commit>/bootstrap
    ```
 
-4. Hand off the total manifest to Code Mining.
-   - The current Bootstrap Skill invocation owns and generates `global-manifest.json` and its module boundary entries. Code Mining receives the total manifest, selects one module, materializes `modules/<module_id>/manifest.json`, and owns that module's file statuses and artifacts.
-   - Code Mining performs the second split from Module to Task and then processes one file per serial child Agent.
-   - Verification: wait for every subagent and rerun the validator.
-
-5. Aggregate statuses without changing file ownership.
-   - Derive every module status from its file statuses, then derive the global status from module statuses.
-   - Produce `coverage-report.json` and `coverage-report.md` with file coverage, module completion rate, failed files, failure reasons, and incomplete modules.
-   - Verification: rerun the validator. A `completed` global status requires zero failed and zero pending files.
+4. Close out Bootstrap-owned artifacts.
+   - Validate `global-manifest.json`.
+   - Validate `settings/node-rules.json` when `setting_up` is requested.
+   - Write `bootstrap/coverage-report.json` and `bootstrap/coverage-report.md`.
+   - Return `repository_id`, full `target_commit`, `bootstrap_directory`, `global_manifest`, and `node_rules` as a read-only handoff. Downstream Mining scheduling, waiting, and aggregation are owned by Mining Skill.
+   - Verification: rerun the Bootstrap validators. Bootstrap completes when its own inventory, module, and rule checks pass.
 
 ## Outputs
 
@@ -61,8 +56,7 @@ Stop before dispatch if any precondition fails.
 | --- | --- | --- |
 | Global run manifest | `<docs-root>/bootstrap/global-manifest.json` | Bootstrap |
 | Node rules | `<docs-root>/bootstrap/settings/node-rules.json` | Bootstrap `setting_up` |
-| Module manifest | `<docs-root>/code-mining/modules/<module_id>/manifest.json` | Code Mining materializes and updates for its selected module |
-| Mining artifacts | `<docs-root>/code-mining/artifacts/<module_id>/` | Code Mining |
+| Handoff | `repository_id`, `target_commit`, `bootstrap_directory`, `global_manifest`, `node_rules` | Bootstrap, read-only to downstream Skills |
 | Coverage report | `<docs-root>/bootstrap/coverage-report.json` and `.md` | Bootstrap |
 
 `<docs-root>` is `<repository_path>/docs/code-context/<repository_id>/<target_commit>`. See [Skill Output Contract](../../../skill-output-contract.md).
@@ -72,8 +66,6 @@ Stop before dispatch if any precondition fails.
 | Condition | Required action |
 | --- | --- |
 | Git ref cannot resolve | Stop; do not create a partial run. |
-| Mining Skill is unavailable | Stop before dispatch and report the missing dependency. |
 | File has zero or multiple module owners | Stop and report the file-assignment conflict. |
-| Mining subagent cannot process a file | Mark that file `failed` with a reason; module and global run cannot be `completed`. |
-| Subagent writes another module's manifest | Reject the update and fail the run for ownership violation. |
+| Invalid global manifest or node rules | Stop and report the Bootstrap validation failure. |
 | Validator fails | Do not claim completion; fix the manifest or report the blocking errors. |

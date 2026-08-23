@@ -27,7 +27,9 @@ def write_valid_artifacts(tmp_path):
     paths["contexts"] = write_json(tmp_path / "contexts.json", {
         **identity, "contexts": [{"context_id": "context-1", "concept_id": "concept-1"}]
     })
-    paths["source_read_plan"] = write_json(tmp_path / "source-read-plan.json", {
+    source_plan_path = tmp_path / "business-mining" / "tasks" / "task-1" / "source-read-plan.json"
+    source_plan_path.parent.mkdir(parents=True)
+    paths["source_read_plan"] = write_json(source_plan_path, {
         **identity,
         "task_id": "task-1",
         "files": [{

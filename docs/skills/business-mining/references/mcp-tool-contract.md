@@ -25,7 +25,7 @@ cross-record references, version scope, and business invariants.
 | `business_mappings_batch_upsert` | `context`、完整 `mappings`、可选 `idempotency_key` | Mapping ID、提交状态、回放标志 | 先执行相同校验 -> 单事务 upsert Mapping 并替换其有序步骤 |
 | `business_coverage_record` | `context`、含 `coverage_id` 的 coverage、可选 `idempotency_key` | Coverage ID、`recorded`、回放标志 | 校验版本范围 -> 持久化覆盖率 JSON |
 
-Tool names are implemented Business-layer server contracts. The tools do not split Tasks, schedule Agents, read source, create physical nodes/edges, approve candidates, or manage `semantic_fts`/`business_fts`. `source_read_refs` are structurally required at MCP write time; `source-read-plan.json` and immutable `git show` enforcement remain the Skill-local validator responsibility.
+Tool names are implemented Business-layer server contracts. The tools do not split Tasks, schedule Agents, read source, create physical nodes/edges, approve candidates, or manage `semantic_fts`/`business_fts`. `source_read_refs` are structurally required at MCP write time; each Task-owned `tasks/<task_id>/source-read-plan.json` and immutable `git show` enforcement remain the Skill-local validator responsibility.
 
 ## MCP boundary
 

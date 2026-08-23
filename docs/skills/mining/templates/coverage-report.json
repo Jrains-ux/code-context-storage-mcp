@@ -1,0 +1,1 @@
+{"run_id":"<run-id>","repository_id":"<repository>","target_commit":"<full-sha>","owner_skill":"mining","bootstrap":{"status":"pending"},"code_mining":{"selected_modules":0,"completed_modules":0,"failed_modules":[],"uncovered_items":[]},"business_mining":{"status":"pending","completed_tasks":0,"failed_tasks":[]},"uncovered_items":[]}

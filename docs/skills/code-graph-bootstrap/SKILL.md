@@ -29,7 +29,7 @@ Typical triggers:
 - The file inventory is script-owned. Module boundaries are AI-proposed from inventory/build evidence and validator-owned after materialization; do not accept an AI plan with omitted, duplicate, ambiguous, or unassigned files.
 - Module boundaries are AI-proposed from inventory/build evidence and validator-owned after materialization. Every file must be assigned exactly once, or remain explicitly ambiguous/unassigned and block completion.
 - Each in-scope file has exactly one owning module and exactly one file status in its module manifest.
-- Mining subagents may read any module to understand cross-module dependencies, but may write only their assigned module manifest and its artifact directory.
+- Downstream Mining Skills may read the Bootstrap handoff, but Bootstrap does not schedule or wait for them and never writes their output roots.
 - A file may transition only from `pending` to `completed` or `failed`. A failed file requires `failure_reason`.
 - A module is `completed` only when all owned files are `completed`; otherwise it is `failed` if any file failed, or `pending`.
 - The global run is `completed` only when every module is completed. No file may be silently skipped.
@@ -65,6 +65,6 @@ The validation scripts use only Python 3 standard-library modules. Run them with
 - Do not record a movable branch name as the only version identity. Resolve it to an immutable commit first.
 - Do not place file lists in the global manifest. The module manifest is the sole source of truth for owned files and file statuses.
 - Do not mark a module complete from an agent's narrative. Derive it from the file statuses.
-- Do not block a Mining subagent from reading another module. Restrict writes, not read access, so cross-module relationships remain discoverable.
+- Return a read-only handoff containing `repository_id`, full `target_commit`, the Bootstrap directory, `global-manifest.json`, and `settings/node-rules.json`.
 - Do not emit prose-only rules. Every confirmed rule must pass `validate_node_rules.py` before Code Mining may consume it.
 - Do not let `setting_up` infer a rule from a filename alone. Use filenames to select samples, then require source, build, or configuration evidence for confirmation.
