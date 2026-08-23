@@ -18,3 +18,7 @@ directly.
 | `graph_context_get` | Reads graph context for cross-module analysis. |
 | `node_batch_get` | Reads version-isolated nodes by IDs. |
 | `evidence_batch_get` | Reads immutable evidence metadata by IDs. |
+
+## MCP boundary
+
+The skill invokes Storage MCP only through `tools/call`. It must not import `code_context_storage_mcp.store`, handler modules, migrations, or SQLite files. Tool names, input schemas, and successful response objects are the compatibility boundary; the server's router and handler modules are internal implementation details.
