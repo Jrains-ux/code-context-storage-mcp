@@ -20,10 +20,12 @@ def test_tool_catalog_preserves_all_mining_tools():
   'business_candidates_validate', 'business_directory_batch_upsert',
   'business_contexts_batch_upsert', 'business_mappings_validate',
   'business_mappings_batch_upsert', 'business_coverage_record',
+  'business_directory_get', 'business_context_list',
+  'business_mapping_list', 'semantic_term_search',
  }
 
 def test_tools_are_narrow_and_schematized():
- assert len(TOOLS)==16
+ assert len(TOOLS)==20
  assert all(TOOL_DEFINITIONS[x]['inputSchema']['type']=='object' and TOOL_DEFINITIONS[x]['inputSchema']['required'] for x in TOOLS)
 
 

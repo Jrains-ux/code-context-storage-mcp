@@ -27,6 +27,10 @@ class ToolRouter:
             "business_mappings_validate": self.business_records.validate_mappings,
             "business_mappings_batch_upsert": self.business_records.upsert_mappings,
             "business_coverage_record": self.business_records.record_coverage,
+            "business_directory_get": self.business_records.get_directory,
+            "business_context_list": self.business_records.list_contexts,
+            "business_mapping_list": self.business_records.list_mappings,
+            "semantic_term_search": self.graph_reads.search_semantic_terms,
         }
 
     def dispatch(self, tool_name, arguments):

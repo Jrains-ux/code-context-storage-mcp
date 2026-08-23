@@ -92,6 +92,20 @@ class Store:
  def semantic_term_search(self,repository_id,target_commit,term,limit=20):
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,target_commit,'%'+term+'%',limit))
   return [dict(row) for row in rows]
+ def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=('candidate','accepted'),limit=20):
+  status_marks=','.join('?'*len(statuses)); clauses=['repository_id=?','target_commit=?',f'semantic_status IN ({status_marks})']; base=[c['repository_id'],c['target_commit'],*statuses]
+  if concept_id: clauses.append('concept_id=?'); base.append(concept_id)
+  if node_ids:
+   clauses.append(f"node_id IN ({','.join('?'*len(node_ids))})"); base.extend(node_ids)
+  result=[]; seen=set()
+  for term in terms:
+   query='SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE '+' AND '.join(clauses)+' AND normalized_term LIKE ? ORDER BY rowid'
+   for row in self.db.execute(query,[*base,'%'+term+'%']):
+    item=dict(row); key=(item['node_id'],item['semantic_id'])
+    if key in seen: continue
+    seen.add(key); item['query_term']=term; result.append(item)
+    if len(result)>=limit:return result
+  return result
  def search(self,repository_id,term,limit=20):
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,'%'+term+'%',limit))
   return [dict(row) for row in rows]
@@ -124,6 +138,12 @@ class Store:
   return BusinessDirectoryRecord(tuple(BusinessScopeRecord.from_record(row) for row in directory['scopes']),tuple(BusinessDomainRecord.from_record(row) for row in directory['domains']),tuple(BusinessConceptRecord.from_record(row) for row in directory['concepts']))
  def business_contexts(self,c):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM business_context WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
+ def business_contexts_filtered(self,c,scope_id=None,domain_id=None,concept_id=None):
+  query='SELECT bc.* FROM business_context bc JOIN business_concept co ON co.concept_id=bc.concept_id JOIN business_domain d ON d.domain_id=co.domain_id JOIN business_scope s ON s.scope_id=d.scope_id WHERE bc.repository_id=? AND bc.target_commit=?'; args=[c['repository_id'],c['target_commit']]
+  for value,column in ((scope_id,'s.scope_id'),(domain_id,'d.domain_id'),(concept_id,'bc.concept_id')):
+   if value: query+=f' AND {column}=?'; args.append(value)
+  query+=' ORDER BY bc.context_id'
+  return [self.dec(row) for row in self.db.execute(query,args)]
  def business_mappings(self,c,mapping_ids=None):
   query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=?'; args=[c['repository_id'],c['target_commit']]
   if mapping_ids:query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})";args+=mapping_ids

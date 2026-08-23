@@ -40,3 +40,15 @@ created or maintained by Business Mining.
 ## MCP implementation layers
 
 `server.py` owns FastMCP stdio transport. `tool_definitions.py` owns public tool schemas. `router.py` dispatches to `handlers/` grouped as code facts, graph reads, and business records. Handlers validate and orchestrate stores/services. `store.py` owns SQLite persistence only. Mining skills are external MCP clients and never access SQLite directly.
+
+## Query Skill
+
+The context-first, read-only query workflow is documented in
+`docs/skills/code-graph-query/`. It uses `business_directory_get`,
+`business_context_list`, `business_mapping_list`, and `semantic_term_search`,
+alongside the existing `graph_context_get` and `evidence_batch_get` tools.
+Every query must provide the complete `target_commit` together with
+`repository_id`. When more than one business Context matches, the Skill asks the
+user to select one before searching terms or traversing the graph. Candidate
+Context, Mapping, and Semantic records remain explicitly candidate data and are
+never presented as confirmed business conclusions.

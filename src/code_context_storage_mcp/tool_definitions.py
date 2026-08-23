@@ -44,6 +44,18 @@ for _name in TOOLS:
     elif _name == "business_coverage_record":
         _props = _context_properties() | {"coverage": {"type": "object"}, "idempotency_key": {"type": "string"}}
         _required = ["context", "coverage"]
+    elif _name == "business_directory_get":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit"]
+    elif _name == "business_context_list":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "scope_id": {"type": "string"}, "domain_id": {"type": "string"}, "concept_id": {"type": "string"}}
+        _required = ["repository_id", "target_commit"]
+    elif _name == "business_mapping_list":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "context_id": {"type": "string"}, "mapping_ids": {"type": "array", "items": {"type": "string"}}, "document_type": {"type": "string"}}
+        _required = ["repository_id", "target_commit", "context_id"]
+    elif _name == "semantic_term_search":
+        _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "terms": {"type": "array", "items": {"type": "string"}}, "concept_id": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}
+        _required = ["repository_id", "target_commit", "terms"]
     else:
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}}
         _required = ["repository_id", "target_commit", "evidence_ids"]

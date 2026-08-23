@@ -1,0 +1,32 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_query_skill_has_required_files():
+    for relative in (
+        "SKILL.md",
+        "function/query-code-context.md",
+        "references/mcp-tool-contract.md",
+        "references/result-contract.md",
+        "scripts/validate_skill_structure.py",
+    ):
+        assert (ROOT / relative).is_file(), relative
+
+
+def test_query_skill_uses_only_read_tools_and_requires_a_commit():
+    text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    for tool in (
+        "`semantic_term_search`", "`business_directory_get`",
+        "`business_context_list`", "`business_mapping_list`",
+        "`graph_context_get`", "`evidence_batch_get`",
+    ):
+        assert tool in text
+    assert "`target_commit`" in text
+    for forbidden in (
+        "`code_facts_commit`", "`edge_batch_upsert`",
+        "`node_semantic_batch_upsert`", "`business_mappings_batch_upsert`",
+        "sqlite3.connect", "SELECT ",
+    ):
+        assert forbidden not in text

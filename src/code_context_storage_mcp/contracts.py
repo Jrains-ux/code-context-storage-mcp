@@ -32,4 +32,6 @@ BUSINESS_TOOLS = [
 BUSINESS_DOCUMENT_TYPES = {"flow", "capability", "rule", "integration"}
 BUSINESS_CANDIDATE_STATUS = "candidate"
 BUSINESS_AI_SOURCE = "ai_inferred"
+QUERY_READ_TOOLS = ["business_directory_get", "business_context_list", "business_mapping_list", "semantic_term_search"]
 TOOLS = CODE_FACT_TOOLS + BUSINESS_TOOLS
+TOOLS += QUERY_READ_TOOLS
