@@ -137,7 +137,7 @@ class SyncHandler(Handler):
                 expected = len({item["object_id"] for item in items if item["artifact_type"] == artifact_type})
             completed_items = [item for item in items if item["artifact_type"] == artifact_type and item["status"] == "completed"]
             completed = len(required_files & {item.get("file_path") for item in completed_items}) if dimension == "files" else len({item["object_id"] for item in completed_items})
-            ratio = 1.0 if expected == 0 and manifest and dimension in expected_counts else (completed / expected if expected else 0.0)
+            ratio = 1.0 if expected == 0 else completed / expected
             coverage[dimension] = {"expected": expected, "completed": completed, "ratio": ratio}
         if manifest and manifest["manifest"]["status"] != "completed":
             conflicts["conflicts"].append({"kind": "manifest_incomplete"})

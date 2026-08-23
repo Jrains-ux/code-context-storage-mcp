@@ -5,6 +5,7 @@ from .handlers.graph_reads import GraphReadsHandler
 from .handlers.business_records import BusinessRecordsHandler
 from .handlers.sync import SyncHandler
 from .services.sync_service import SyncService
+from .admin_boundary import unsupported_result
 
 
 class ToolRouter:
@@ -42,6 +43,7 @@ class ToolRouter:
             "job": self.sync_service.job,
             "status": self.sync_service.status,
         }
+        self._mapping.update({name: lambda arguments, operation=name: unsupported_result(operation) for name in ("snapshot_list", "snapshot_switch", "snapshot_delete", "stale_mapping_cleanup", "health_check", "export_json", "export_csv")})
 
     def dispatch(self, tool_name, arguments):
         if tool_name not in TOOLS or tool_name not in self._mapping:

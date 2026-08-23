@@ -178,7 +178,8 @@ class Store:
  def analysis_run_for_operation(self,operation_id):
   row=self.db.execute('SELECT * FROM analysis_run WHERE operation_id=? ORDER BY created_at DESC LIMIT 1',(operation_id,)).fetchone()
   return self.dec(row) if row else None
- def update_analysis_run(self,run_id,status,phase,progress,error=None,checkpoint_id=None):
+ def update_analysis_run(self,run_id,status,phase,progress,error=None,checkpoint_id=None,checkpoint=None):
+  if checkpoint is not None: checkpoint_id=checkpoint
   allowed={'pending':{'running'},'running':{'completed','failed','cancelled'},'failed':{'running'},'completed':set(),'cancelled':set()}
   current=self.analysis_run(run_id)
   if not current: raise ValueError('analysis run not found')
@@ -230,6 +231,39 @@ class Store:
   return self.dec(row)
  def stale_events(self,operation_id):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
+ def mark_stale_for_event(self,event):
+  """Mark facts affected by a changed file and retain the closure on the event."""
+  paths={event['file_path']}
+  if event.get('previous_file_path'): paths.add(event['previous_file_path'])
+  affected=[]
+  marks=','.join('?'*len(paths)); args=(event['repository_id'],event['target_commit'],*paths)
+  node_rows=self.db.execute(f"SELECT node_id FROM node WHERE repository_id=? AND target_commit=? AND file_path IN ({marks})",args).fetchall()
+  node_ids=[row[0] for row in node_rows]
+  affected.extend({"type":"node","id":row[0]} for row in node_rows)
+  if node_ids:
+   marks2=','.join('?'*len(node_ids))
+   edge_rows=self.db.execute(f"SELECT edge_id FROM edge WHERE repository_id=? AND target_commit=? AND (from_node_id IN ({marks2}) OR to_node_id IN ({marks2}))",(event['repository_id'],event['target_commit'],*node_ids,*node_ids)).fetchall()
+   affected.extend({"type":"edge","id":row[0]} for row in edge_rows)
+   semantic_rows=self.db.execute(f"SELECT semantic_id FROM node_semantic WHERE repository_id=? AND target_commit=? AND node_id IN ({marks2})",(event['repository_id'],event['target_commit'],*node_ids)).fetchall()
+   affected.extend({"type":"node_semantic","id":row[0]} for row in semantic_rows)
+  with self.db:
+   for item in affected:
+    if item['type'] in {'node','edge'}:
+     self.db.execute(f"UPDATE {item['type']} SET stale=1 WHERE {'node_id' if item['type']=='node' else 'edge_id'}=?",(item['id'],))
+   self.db.execute('UPDATE stale_event SET affected_objects_json=? WHERE event_id=?',(self.enc(affected),event['event_id']))
+  return self.dec(self.db.execute('SELECT * FROM stale_event WHERE event_id=?',(event['event_id'],)).fetchone())
+ def create_evaluation_run(self, run):
+  with self.db:
+   self.db.execute('''INSERT INTO evaluation_run (evaluation_run_id,repository_id,target_commit,snapshot_id,tool_version,config_version,golden_set_version,status,metrics_json,threshold_results_json,report_uri,error_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''', (run['evaluation_run_id'],run['repository_id'],run['target_commit'],run['snapshot_id'],run['tool_version'],run['config_version'],run['golden_set_version'],run['status'],self.enc(run.get('metrics',{})),self.enc(run.get('threshold_results',{})),run.get('report_uri'),self.enc(run['error']) if run.get('error') is not None else None))
+  return self.get_evaluation_run(run['evaluation_run_id'])
+ def add_evaluation_sample_result(self, run_id, sample):
+  with self.db:
+   self.db.execute('''INSERT INTO evaluation_sample_result (evaluation_run_id,sample_id,status,latency_ms,token_cost,expected_json,actual_json,failure_json) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(evaluation_run_id,sample_id) DO UPDATE SET status=excluded.status,latency_ms=excluded.latency_ms,token_cost=excluded.token_cost,expected_json=excluded.expected_json,actual_json=excluded.actual_json,failure_json=excluded.failure_json''', (run_id,sample['sample_id'],sample.get('status','passed'),sample.get('latency_ms'),sample.get('token_cost'),self.enc(sample.get('expected_node_ids',[])),self.enc(sample.get('actual_node_ids',[])),self.enc(sample['failure']) if sample.get('failure') else None))
+ def get_evaluation_run(self, run_id):
+  row=self.db.execute('SELECT * FROM evaluation_run WHERE evaluation_run_id=?',(run_id,)).fetchone()
+  if not row:return None
+  result=self.dec(row); result['samples']=[self.dec(item) for item in self.db.execute('SELECT * FROM evaluation_sample_result WHERE evaluation_run_id=? ORDER BY sample_id',(run_id,))]
+  return result
  def validate_manifest(self,manifest_id):
   from .validators import ValidationError
   manifest=self.artifact_manifest(manifest_id)
@@ -266,7 +300,7 @@ class Store:
    current=self.active_snapshot(repository_id)
    current_id=current['snapshot_id'] if current else None
    if current_id != expected_parent_snapshot_id:
-    raise ValidationError('active snapshot parent mismatch','CAS_VERSION_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
+    raise ValidationError('active snapshot parent mismatch','SNAPSHOT_PARENT_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
    version=(current['version'] + 1) if current else 1
    self.db.execute("UPDATE snapshot_catalog SET status='published',published_at=CURRENT_TIMESTAMP WHERE snapshot_id=?",(snapshot_id,))
    if current_id:
@@ -278,6 +312,10 @@ class Store:
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
   if file_path:q+=' AND file_path=?'; a.append(file_path)
+  return [self.dec(r) for r in self.db.execute(q,a)]
+ def edges(self,c,ids=None):
+  q='SELECT * FROM edge WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
+  if ids:q+=f" AND edge_id IN ({','.join('?'*len(ids))})"; a+=ids
   return [self.dec(r) for r in self.db.execute(q,a)]
  def get_nodes(self,c,ids,file_path=None): return [NodeRecord.from_record(row) for row in self.nodes(c,ids,file_path)]
  def evidence(self,c,ids):
