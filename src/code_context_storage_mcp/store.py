@@ -19,7 +19,7 @@ class Store:
    if k.endswith('_json') and isinstance(v,str): d[k[:-5]]=json.loads(v); d.pop(k,None)
   return d
  def _insert(self,table,r,key):
-  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json','preconditions':'preconditions_json','trigger':'trigger_json','state_changes':'state_changes_json','data_changes':'data_changes_json','side_effects':'side_effects_json','nodes':'nodes_json','edges':'edges_json','source_read_refs':'source_read_refs_json','trigger_node_ids':'trigger_node_ids_json','report':'report_json','depends_on':'depends_on_json','node_ids':'node_ids_json','edge_ids':'edge_ids_json'}
+  aliases={'payload':'payload_json','evidence_refs':'evidence_refs_json','tags':'tags_json','call_sites':'call_sites_json','semantics':'semantics_json','business_terms':'business_terms_json','preconditions':'preconditions_json','trigger':'trigger_json','state_changes':'state_changes_json','data_changes':'data_changes_json','side_effects':'side_effects_json','nodes':'nodes_json','edges':'edges_json','source_read_refs':'source_read_refs_json','trigger_node_ids':'trigger_node_ids_json','report':'report_json','depends_on':'depends_on_json','node_ids':'node_ids_json','edge_ids':'edge_ids_json','scope':'scope_json','changes':'changes_json','metadata':'metadata_json','error':'error_json'}
   r={aliases.get(k,k):v for k,v in r.items()}
   allowed={x[1] for x in self.db.execute(f'PRAGMA table_info({table})')}; r={k:v for k,v in r.items() if k in allowed}
   for k in list(r):
@@ -117,6 +117,41 @@ class Store:
  def put_idempotency(self,tool_name,repository_id,target_commit,client_key,payload_sha256,result):
   with self.db:
    self.db.execute('INSERT INTO idempotency_request(tool_name,repository_id,target_commit,client_key,payload_sha256,result_json) VALUES (?,?,?,?,?,?) ON CONFLICT(tool_name,repository_id,target_commit,client_key) DO UPDATE SET payload_sha256=excluded.payload_sha256,result_json=excluded.result_json',(tool_name,repository_id,target_commit,client_key,payload_sha256,self.enc(result)))
+ def create_sync_operation(self,operation):
+  existing=self.sync_operation(operation['operation_id'])
+  if existing:
+   comparable=('repository_id','baseline_commit','target_commit','scope','config_version','changes')
+   if any(existing[key] != operation[key] for key in comparable): raise ValueError('operation_id was used with a different payload')
+   return existing
+  with self.db:
+   self._insert('sync_operation',{**operation,'status':'accepted'},'operation_id')
+   for change in operation['changes']:
+    self._insert('sync_changed_file',{**change,'operation_id':operation['operation_id'],'repository_id':operation['repository_id'],'baseline_commit':operation['baseline_commit'],'target_commit':operation['target_commit'],'status':'accepted'},('operation_id','file_path'))
+  return self.sync_operation(operation['operation_id'])
+ def sync_operation(self,operation_id):
+  row=self.db.execute('SELECT * FROM sync_operation WHERE operation_id=?',(operation_id,)).fetchone()
+  return self.dec(row) if row else None
+ def sync_changes(self,operation_id):
+  return [self.dec(row) for row in self.db.execute('SELECT * FROM sync_changed_file WHERE operation_id=? ORDER BY rowid',(operation_id,))]
+ def sync_operation_for_context(self,operation_id,c):
+  operation=self.sync_operation(operation_id)
+  if not operation or operation['repository_id'] != c['repository_id'] or operation['target_commit'] != c['target_commit']: return None
+  return operation
+ def sync_stale_mappings(self,c):
+  return [row[0] for row in self.db.execute("SELECT mapping_id FROM biz_mapping WHERE repository_id=? AND target_commit=? AND status='stale'",(c['repository_id'],c['target_commit']))]
+ def update_sync_status(self,operation_id,status,error=None):
+  with self.db:
+   self.db.execute('UPDATE sync_operation SET status=?,error_json=?,updated_at=CURRENT_TIMESTAMP WHERE operation_id=?',(status,self.enc(error) if error is not None else None,operation_id))
+  return self.sync_operation(operation_id)
+ def create_sync_snapshot(self,snapshot):
+  with self.db:
+   self._insert('sync_snapshot',snapshot,'snapshot_id')
+  return snapshot
+ def sync_snapshot(self,operation_id):
+  row=self.db.execute('SELECT * FROM sync_snapshot WHERE operation_id=? ORDER BY created_at DESC LIMIT 1',(operation_id,)).fetchone()
+  return self.dec(row) if row else None
+ def sync_operations(self,c):
+  return [self.dec(row) for row in self.db.execute('SELECT * FROM sync_operation WHERE repository_id=? AND target_commit=? ORDER BY created_at DESC',(c['repository_id'],c['target_commit']))]
  def nodes(self,c,ids=None,file_path=None):
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids

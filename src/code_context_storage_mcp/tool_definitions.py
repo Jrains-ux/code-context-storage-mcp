@@ -56,6 +56,15 @@ for _name in TOOLS:
     elif _name == "semantic_term_search":
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "terms": {"type": "array", "items": {"type": "string"}}, "concept_id": {"type": "string"}, "node_ids": {"type": "array", "items": {"type": "string"}}, "include_statuses": {"type": "array", "items": {"enum": ["candidate", "accepted"]}}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}
         _required = ["repository_id", "target_commit", "terms"]
+    elif _name == "update":
+        _props = _context_properties() | {"operation_id": {"type": "string"}, "baseline_commit": {"type": "string"}, "target_commit": {"type": "string"}, "changes": {"type": "array", "items": {"type": "object"}}, "scope": {"type": "object"}, "config_version": {"type": "string"}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "operation_id", "baseline_commit", "target_commit", "changes", "scope", "config_version"]
+    elif _name in {"detect_conflicts", "check_coverage", "publish", "job"}:
+        _props = _context_properties() | {"operation_id": {"type": "string"}, "threshold": {"type": "number", "minimum": 0, "maximum": 1}, "idempotency_key": {"type": "string"}}
+        _required = ["context", "operation_id"]
+    elif _name == "status":
+        _props = _context_properties() | {"operation_id": {"type": "string"}}
+        _required = ["context"]
     else:
         _props = {"repository_id": {"type": "string"}, "target_commit": {"type": "string"}, "evidence_ids": {"type": "array", "items": {"type": "string"}}, "include_snippet": {"type": "boolean"}}
         _required = ["repository_id", "target_commit", "evidence_ids"]

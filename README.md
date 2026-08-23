@@ -52,3 +52,14 @@ Every query must provide the complete `target_commit` together with
 user to select one before searching terms or traversing the graph. Candidate
 Context, Mapping, and Semantic records remain explicitly candidate data and are
 never presented as confirmed business conclusions.
+
+## Code Graph Sync
+
+The `code-graph-sync` Skill orchestrates the versioned Sync control plane through
+`update`, `detect_conflicts`, `check_coverage`, `publish`, `job`, and `status`.
+It receives a source-analysis change manifest and never runs Git, reads the working
+tree, or accesses SQLite directly. The MCP server validates version context,
+persists the operation and A/M/D/R changes, performs read-only conflict and
+coverage checks, and records immutable snapshot metadata after the gates pass.
+`operation_id`, `repository_id`, `target_commit`, `truncated`, structured errors,
+and retryability are preserved in control-plane responses.
