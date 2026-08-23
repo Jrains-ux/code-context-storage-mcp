@@ -22,11 +22,12 @@ def test_tool_catalog_preserves_all_mining_tools():
   'business_mappings_batch_upsert', 'business_coverage_record',
   'business_directory_get', 'business_context_list',
   'business_mapping_list', 'semantic_term_search',
+  'search_nodes', 'traverse_graph', 'find_paths', 'analyze_impact', 'code_context_get',
   'update', 'detect_conflicts', 'check_coverage', 'publish', 'job', 'status',
  }
 
 def test_tools_are_narrow_and_schematized():
- assert len(TOOLS)==27
+ assert len(TOOLS)==32
  assert all(TOOL_DEFINITIONS[x]['inputSchema']['type']=='object' and TOOL_DEFINITIONS[x]['inputSchema']['required'] for x in TOOLS)
 
 

@@ -1,10 +1,20 @@
 from ..contracts import GRAPH_DIRECTIONS
-from ..validators import ValidationError
+from ..validators import ValidationError, validate_traversal_policy
+from ..services.query_analysis import find_simple_paths, classify_impact
+from ..services.query_context import resolve_query_context
 from . import Handler
 from ..execution_context import build_execution_context, query_response
 
 
 class GraphReadsHandler(Handler):
+    def _snapshot_execution(self, arguments):
+        frozen = resolve_query_context(arguments) if arguments.get("execution_context") else None
+        repository_id = frozen.repository_id if frozen else arguments.get("repository_id")
+        target_commit = frozen.target_commit if frozen else arguments.get("target_commit")
+        if not repository_id or not target_commit: raise ValidationError("repository_id and target_commit are required", "CONTEXT_REQUIRED")
+        snapshot = self.store.resolve_published_snapshot(repository_id, target_commit, frozen.snapshot_id if frozen else arguments.get("snapshot_id"))
+        return repository_id, target_commit, build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version") or "legacy-config")
+
     def search_semantic_terms(self, arguments):
         repository_id = arguments.get("repository_id")
         target_commit = arguments.get("target_commit")
@@ -18,7 +28,7 @@ class GraphReadsHandler(Handler):
         if statuses is None: statuses = ["accepted"]
         if not isinstance(statuses, list) or not statuses or any(status not in {"candidate", "accepted"} for status in statuses):
             raise ValidationError("include_statuses must contain candidate or accepted")
-        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))["snapshot_id"])
+        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))["snapshot_id"], config_version="legacy-config")
         matches = self.store.semantic_terms(execution.query_context, terms, arguments.get("concept_id"), arguments.get("node_ids"), statuses, limit)
         matched_terms = {item["query_term"] for item in matches}
         return query_response({"matches": matches, "unmatched_terms": [term for term in terms if term.strip().lower() not in matched_terms], "result_class": "candidate_structure" if "candidate" in statuses else "accepted_semantics", "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=len(matches) >= limit, truncation_reasons=["result_limit_reached"] if len(matches) >= limit else [])
@@ -95,3 +105,57 @@ class GraphReadsHandler(Handler):
             if edge.get("edge_type") in {"reads","writes","transforms"}: add("data_changes",edge.get("semantics",{}).get("summary"))
         graph.update({"node_semantics":semantics,"evidence":evidence,"semantic_summary":summary})
         return query_response({**graph,"repository_id":repository_id,"target_commit":target_commit}, execution, truncated=graph.get("truncated"), truncation_reasons=graph.get("truncation_reasons", [graph["truncation_reason"]] if graph.get("truncation_reason") else []), degraded=bool(include and "evidence" in include and evidence_ids and not evidence), degradation_reasons=["evidence_partial"] if include and "evidence" in include and evidence_ids and not evidence else [])
+
+    def search_nodes(self, arguments):
+        repository_id, target_commit, execution = self._snapshot_execution(arguments)
+        terms = arguments.get("terms") or str(arguments.get("query_text", "")).split()
+        terms = [term.strip().lower() for term in terms if isinstance(term, str) and term.strip()]
+        if not terms: raise ValidationError("query_text or terms is required")
+        limit = arguments.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100: raise ValidationError("limit must be between 1 and 100")
+        raw = self.store.semantic_terms(execution.query_context, terms, arguments.get("filters", {}).get("concept_id"), arguments.get("filters", {}).get("node_ids"), ("accepted", "candidate"), 100000)
+        grouped = {}
+        for item in raw:
+            key = (item["node_id"], item["semantic_id"])
+            match = grouped.setdefault(key, {**item, "matched_terms": [], "match_reasons": [], "business_refs": [], "evidence_refs": []})
+            if item["query_term"] not in match["matched_terms"]: match["matched_terms"].append(item["query_term"])
+            match["match_reasons"].append({"term": item["query_term"], "match_type": "semantic_term"})
+        matches = sorted(grouped.values(), key=lambda item: (-len(item["matched_terms"]), item["node_id"], item["semantic_id"]))
+        for item in matches:
+            semantics = self.store.semantics(execution.query_context, [item["node_id"]], include_stale=True)
+            semantic = next((s for s in semantics if s["semantic_id"] == item["semantic_id"]), {})
+            item["evidence_refs"] = semantic.get("evidence_refs", [])
+            item["score"] = len(item["matched_terms"])
+        return query_response({"matches": matches[:limit], "normalized_terms": terms, "matched_terms": sorted({t for m in matches for t in m["matched_terms"]}), "match_reasons": [reason for m in matches[:limit] for reason in m["match_reasons"]], "unmatched_terms": [t for t in terms if not any(t in m["matched_terms"] for m in matches)], "semantic_ids": [m["semantic_id"] for m in matches[:limit]], "business_refs": [], "evidence_refs": sorted({ref for m in matches[:limit] for ref in m["evidence_refs"]}), "total": len(matches), "retrieval_stage": "semantic", "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=len(matches) > limit, truncation_reasons=["result_limit_reached"] if len(matches) > limit else [])
+
+    def traverse_graph(self, arguments):
+        repository_id, target_commit, execution = self._snapshot_execution(arguments)
+        policy = validate_traversal_policy(arguments.get("traversal_policy"))
+        starts = arguments.get("start_node_ids") or arguments.get("node_ids")
+        if not isinstance(starts, list) or not starts: raise ValidationError("start_node_ids is required")
+        graph = self.store.graph(execution.query_context, starts, policy["direction"], policy["max_depth"], policy["allowed_edge_types"], policy["max_nodes"], policy["max_edges"], policy["stop_node_kinds"])
+        return query_response({**graph, "repository_id": repository_id, "target_commit": target_commit, "semantic_summary": {}}, execution, truncated=graph["truncated"], truncation_reasons=graph["truncation_reasons"])
+
+    def find_paths(self, arguments):
+        repository_id, target_commit, execution = self._snapshot_execution(arguments)
+        policy = validate_traversal_policy(arguments.get("traversal_policy"))
+        starts, targets = arguments.get("start_node_ids", []), set(arguments.get("target_node_ids", []))
+        graph = self.store.graph(execution.query_context, starts, "out", policy["max_depth"], policy["allowed_edge_types"], policy["max_nodes"], policy["max_edges"], policy["stop_node_kinds"])
+        paths, more = find_simple_paths(graph["nodes"], graph["edges"], starts, targets, policy["max_depth"], arguments.get("max_paths", 20))
+        return query_response({"paths": paths, "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=graph["truncated"] or more, truncation_reasons=graph["truncation_reasons"] + (["max_paths_reached"] if more else []))
+
+    def analyze_impact(self, arguments):
+        repository_id, target_commit, execution = self._snapshot_execution(arguments)
+        policy = validate_traversal_policy(arguments.get("traversal_policy"))
+        starts = arguments.get("start_node_ids") or arguments.get("node_ids")
+        direction = arguments.get("direction", policy["direction"])
+        graph = self.store.graph(execution.query_context, starts, direction, policy["max_depth"], policy["allowed_edge_types"], policy["max_nodes"], policy["max_edges"], policy["stop_node_kinds"])
+        impact = classify_impact(graph["nodes"], graph["edges"], starts, direction)
+        return query_response({**impact, "nodes": graph["nodes"], "edges": graph["edges"], "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=graph["truncated"], truncation_reasons=graph["truncation_reasons"])
+
+    def code_context_get(self, arguments):
+        graph = self.traverse_graph(arguments)
+        mappings = self.store.query_business_mappings({"repository_id": arguments["repository_id"], "target_commit": arguments["target_commit"]}, arguments.get("context_id"), statuses=("accepted", "candidate")) if arguments.get("context_id") else []
+        accepted = [m for m in mappings if m.get("status") == "accepted"]
+        candidates = [m for m in mappings if m.get("status") == "candidate"]
+        return {**graph, "confirmed_business_refs": accepted, "candidate_structure": candidates, "temporary_graph": {"nodes": graph.get("nodes", []), "edges": graph.get("edges", [])}}

@@ -15,7 +15,7 @@ class BusinessRecordsHandler(Handler):
     def get_directory(self, arguments):
         c = self._context(arguments); context(c)
         snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
-        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version") or "legacy-config")
         directory = self.store.business_directory(execution.query_context)
         if arguments.get("scope_id"):
             directory["scopes"] = [item for item in directory["scopes"] if item["scope_id"] == arguments["scope_id"]]
@@ -32,23 +32,27 @@ class BusinessRecordsHandler(Handler):
     def list_contexts(self, arguments):
         c = self._context(arguments); context(c)
         snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
-        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version") or "legacy-config")
         contexts = self.store.query_business_contexts(execution.query_context, arguments.get("scope_id"), arguments.get("domain_id"), arguments.get("concept_id"))
         return query_response({"contexts": contexts, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
 
     def list_mappings(self, arguments):
         c = self._context(arguments); context(c)
         snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
-        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version") or "legacy-config")
         selected = self.store.business_contexts_filtered(execution.query_context, concept_id=None)
         if not any(item["context_id"] == arguments["context_id"] for item in selected):
             if self.store.business_context_exists_outside_context(execution.query_context, arguments["context_id"]):
                 return query_response({"status": "stale_or_scope_mismatch", "mappings": [], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
-        mappings = self.store.query_business_mappings(execution.query_context, arguments["context_id"], arguments.get("mapping_ids"), arguments.get("document_type"))
+        statuses = ("accepted", "candidate") if arguments.get("include_candidates") else ("accepted",)
+        mappings = self.store.query_business_mappings(execution.query_context, arguments["context_id"], arguments.get("mapping_ids"), arguments.get("document_type"), statuses)
         for mapping in mappings:
             mapping["nodes"] = [item["node_id"] if isinstance(item, dict) else item for item in mapping.get("nodes", [])]
             mapping["edges"] = [item["edge_id"] if isinstance(item, dict) else item for item in mapping.get("edges", [])]
-        return query_response({"mappings": mappings, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
+        payload = {"mappings": [m for m in mappings if m.get("status") == "accepted"], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
+        if arguments.get("include_candidates"):
+            payload["candidate_structure"] = [m for m in mappings if m.get("status") == "candidate"]
+        return query_response(payload, execution)
 
     def validate_candidates(self, arguments):
         c = arguments["context"]; context(c)

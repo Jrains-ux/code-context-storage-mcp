@@ -8,6 +8,17 @@ class ValidationError(ValueError):
     def __init__(self, message, code="validation_error", details=None, retryable=False):
         super().__init__(message); self.code=code; self.details=details or {}; self.retryable=retryable
 
+def validate_traversal_policy(value: dict | None) -> dict:
+    value = value or {}
+    if not isinstance(value, dict): raise ValidationError("traversal_policy must be an object", "invalid_traversal_policy")
+    result = {"direction": value.get("direction", "out"), "max_depth": value.get("max_depth", value.get("depth", 1)), "max_nodes": value.get("max_nodes", value.get("node_budget", 100)), "max_edges": value.get("max_edges", value.get("edge_budget", 200)), "allowed_edge_types": value.get("allowed_edge_types", value.get("edge_types")), "stop_node_kinds": value.get("stop_node_kinds", value.get("stop_sub_kinds", []))}
+    if result["direction"] not in {"out", "in", "both"}: raise ValidationError("direction must be out, in, or both", "invalid_direction")
+    for key, low, high in (("max_depth", 0, 10), ("max_nodes", 1, 1000), ("max_edges", 1, 2000)):
+        if not isinstance(result[key], int) or isinstance(result[key], bool) or not low <= result[key] <= high: raise ValidationError(f"{key} is outside its allowed range", "invalid_traversal_policy")
+    if result["allowed_edge_types"] is not None and (not isinstance(result["allowed_edge_types"], list) or not result["allowed_edge_types"] or any(not isinstance(x, str) or not x for x in result["allowed_edge_types"])): raise ValidationError("allowed_edge_types must be non-empty", "invalid_traversal_policy")
+    if not isinstance(result["stop_node_kinds"], list) or any(not isinstance(x, str) or not x for x in result["stop_node_kinds"]): raise ValidationError("stop_node_kinds must be an array of strings", "invalid_traversal_policy")
+    return result
+
 ANALYSIS_RUN_STATUSES = {"pending", "running", "completed", "failed", "cancelled"}
 SNAPSHOT_STATUSES = {"staging", "published", "superseded", "rejected"}
 ARTIFACT_STATUSES = {"pending", "completed", "failed", "unresolved"}
@@ -132,11 +143,11 @@ def validate_semantic(s, ctx, node_ids):
         if not isinstance(term, dict) or any(not term.get(k) for k in ("term","normalized_term","match_type","evidence_refs")):
             raise ValidationError("business_terms entries require term, normalized_term, match_type and evidence_refs")
 
-def _business_record(record, ctx, evidence_ids, required):
+def _business_record(record, ctx, evidence_ids, required, statuses=(BUSINESS_CANDIDATE_STATUS,)):
     missing=[key for key in required if key not in record or record[key] is None]
     if missing: raise ValidationError("missing business fields: "+", ".join(missing))
     if record.get("repository_id") != ctx["repository_id"] or record.get("target_commit") != ctx["target_commit"]: raise ValidationError("business version context mismatch", "version_mismatch")
-    if record.get("status") != BUSINESS_CANDIDATE_STATUS or record.get("source") != BUSINESS_AI_SOURCE: raise ValidationError("business records must be ai_inferred candidates")
+    if record.get("status") not in statuses or record.get("source") != BUSINESS_AI_SOURCE: raise ValidationError("business records must be ai_inferred candidates")
     if not set(record.get("evidence_refs",[])) <= evidence_ids: raise ValidationError("business evidence_refs must exist", "not_found")
 
 def validate_business_candidates(candidates, ctx, evidence_ids):
@@ -168,7 +179,7 @@ def validate_business_contexts(contexts, ctx, concept_ids, node_ids, evidence_id
 
 def validate_business_mapping(mapping, ctx, directory, contexts, node_ids, edge_ids, evidence_ids):
     required=("mapping_id","biz_id","scope_id","domain_id","concept_id","context_id","document_type","title","requirement","summary","preconditions","trigger","steps","state_changes","data_changes","side_effects","nodes","edges","evidence_refs","status","source","created_at","updated_at")
-    _business_record(mapping,ctx,evidence_ids,required)
+    _business_record(mapping,ctx,evidence_ids,required,("candidate", "accepted"))
     _obj(mapping["trigger"], "trigger")
     for field in ("preconditions", "state_changes", "data_changes", "side_effects"):
         _validate_nested_objects(mapping[field], field, evidence_ids)

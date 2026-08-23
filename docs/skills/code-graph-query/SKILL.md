@@ -12,7 +12,9 @@ stored business context, semantic terms, graph relations, and evidence. The skil
 read-only. It never opens SQLite, reads working-tree source, or calls a persistence
 tool. Its only permitted MCP tools are `business_directory_get`,
 `business_context_list`, `business_mapping_list`, `semantic_term_search`,
-`node_batch_get`, `graph_context_get`, and `evidence_batch_get`.
+`search_nodes`, `traverse_graph`, `find_paths`, `analyze_impact`,
+`code_context_get`, `node_batch_get`, `graph_context_get`, and
+`evidence_batch_get`.
 
 ## Input
 
@@ -75,3 +77,12 @@ candidate structures, not confirmed business facts.
 - [references/mcp-tool-contract.md](references/mcp-tool-contract.md)
 - [references/result-contract.md](references/result-contract.md)
 - [scripts/validate_skill_structure.py](scripts/validate_skill_structure.py)
+
+Formal query tools are snapshot-bound through `execution_context`, which carries
+`repository_id`, `snapshot_id`, `source_revision`, and `config_version`.
+`business_mapping_list` returns `accepted` mappings by default; with
+`include_candidates=true`, candidate records are returned separately as
+`candidate_structure`. `traverse_graph`, `find_paths`, `analyze_impact`, and
+`code_context_get` are read-only and may return `temporary_graph`,
+`truncated`, and `truncation_reasons`. A `score` is matched-term count, not a
+confidence value.

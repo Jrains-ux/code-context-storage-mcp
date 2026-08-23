@@ -426,8 +426,10 @@ class Store:
    mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
    for step in mapping['steps']:step['order']=step.pop('step_order')
   return mappings
- def query_business_mappings(self,c,context_id,mapping_ids=None,document_type=None):
+ def query_business_mappings(self,c,context_id,mapping_ids=None,document_type=None,statuses=("accepted",)):
+  if not statuses: raise ValueError("statuses must not be empty")
   query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=? AND context_id=?'; args=[c['repository_id'],c['target_commit'],context_id]
+  query += f" AND status IN ({','.join('?'*len(statuses))})"; args += list(statuses)
   if mapping_ids:
    query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})"; args+=mapping_ids
   if document_type:
@@ -478,6 +480,11 @@ class Store:
     if 'stop_sub_kind_reached' not in reasons: reasons.append('stop_sub_kind_reached')
     continue
    if current_depth >= depth:
+    # A frontier node at the configured depth may still have readable edges.
+    # Report that boundary explicitly so callers can distinguish it from a leaf.
+    if self.db.execute('SELECT 1 FROM edge WHERE repository_id=? AND target_commit=? AND (from_node_id=? OR to_node_id=?) LIMIT 1',(c['repository_id'],c['target_commit'],current,current)).fetchone():
+     truncated=True
+     if 'max_depth_reached' not in reasons: reasons.append('max_depth_reached')
     continue
    clauses=[]; args=[]
    if direction in ('out','both'): clauses.append('from_node_id=?'); args.append(current)
