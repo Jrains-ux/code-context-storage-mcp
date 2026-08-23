@@ -4,6 +4,7 @@ from ..validators import (
 )
 from ..entities import BusinessConceptRecord, BusinessContextRecord, BusinessCoverageRecord, BusinessDomainRecord, BusinessMappingRecord, BusinessScopeRecord
 from . import Handler
+from ..execution_context import build_execution_context, query_response
 
 
 class BusinessRecordsHandler(Handler):
@@ -13,7 +14,9 @@ class BusinessRecordsHandler(Handler):
 
     def get_directory(self, arguments):
         c = self._context(arguments); context(c)
-        directory = self.store.business_directory(c)
+        snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        directory = self.store.business_directory(execution.query_context)
         if arguments.get("scope_id"):
             directory["scopes"] = [item for item in directory["scopes"] if item["scope_id"] == arguments["scope_id"]]
         scope_ids = {item["scope_id"] for item in directory["scopes"]}
@@ -24,24 +27,28 @@ class BusinessRecordsHandler(Handler):
         if arguments.get("concept_id"):
             directory["concepts"] = [item for item in directory["concepts"] if item["concept_id"] == arguments["concept_id"]]
         directory["concepts"] = [item for item in directory["concepts"] if item["domain_id"] in domain_ids]
-        return {**directory, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
+        return query_response({**directory, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
 
     def list_contexts(self, arguments):
         c = self._context(arguments); context(c)
-        contexts = self.store.query_business_contexts(c, arguments.get("scope_id"), arguments.get("domain_id"), arguments.get("concept_id"))
-        return {"contexts": contexts, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
+        snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        contexts = self.store.query_business_contexts(execution.query_context, arguments.get("scope_id"), arguments.get("domain_id"), arguments.get("concept_id"))
+        return query_response({"contexts": contexts, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
 
     def list_mappings(self, arguments):
         c = self._context(arguments); context(c)
-        selected = self.store.business_contexts_filtered(c, concept_id=None)
+        snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        selected = self.store.business_contexts_filtered(execution.query_context, concept_id=None)
         if not any(item["context_id"] == arguments["context_id"] for item in selected):
-            if self.store.business_context_exists_outside_context(c, arguments["context_id"]):
-                return {"status": "stale_or_scope_mismatch", "mappings": [], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
-        mappings = self.store.query_business_mappings(c, arguments["context_id"], arguments.get("mapping_ids"), arguments.get("document_type"))
+            if self.store.business_context_exists_outside_context(execution.query_context, arguments["context_id"]):
+                return query_response({"status": "stale_or_scope_mismatch", "mappings": [], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
+        mappings = self.store.query_business_mappings(execution.query_context, arguments["context_id"], arguments.get("mapping_ids"), arguments.get("document_type"))
         for mapping in mappings:
             mapping["nodes"] = [item["node_id"] if isinstance(item, dict) else item for item in mapping.get("nodes", [])]
             mapping["edges"] = [item["edge_id"] if isinstance(item, dict) else item for item in mapping.get("edges", [])]
-        return {"mappings": mappings, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
+        return query_response({"mappings": mappings, "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
 
     def validate_candidates(self, arguments):
         c = arguments["context"]; context(c)

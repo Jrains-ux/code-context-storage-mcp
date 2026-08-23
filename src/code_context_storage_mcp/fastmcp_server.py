@@ -8,6 +8,7 @@ from fastmcp.tools import FunctionTool
 from .router import ToolRouter
 from .tool_definitions import TOOL_DEFINITIONS
 from .validators import ValidationError
+from .contracts import DOMAIN_ERROR_CODES
 
 
 def _register_tool(mcp: FastMCP, router: ToolRouter, definition: dict[str, Any]) -> None:
@@ -17,8 +18,8 @@ def _register_tool(mcp: FastMCP, router: ToolRouter, definition: dict[str, Any])
         try:
             return router.dispatch(name, arguments)
         except ValidationError as exc:
-            if name in {"update", "detect_conflicts", "check_coverage", "publish", "job", "status"}:
-                return {"error": {"code": exc.code, "message": str(exc), "details": exc.details, "retryable": exc.retryable}}
+            if name in {"update", "detect_conflicts", "check_coverage", "publish", "job", "status"} or exc.code in DOMAIN_ERROR_CODES:
+                return {"error": {"code": exc.code, "message": str(exc), "details": exc.details, "retryable": exc.retryable, "execution_context": _error_context(arguments)}}
             raise
 
     mcp.add_tool(
@@ -30,6 +31,17 @@ def _register_tool(mcp: FastMCP, router: ToolRouter, definition: dict[str, Any])
             run_in_thread=False,
         )
     )
+
+
+def _error_context(arguments: dict[str, Any]) -> dict[str, Any] | None:
+    repository_id = arguments.get("repository_id")
+    target_commit = arguments.get("target_commit")
+    if isinstance(arguments.get("context"), dict):
+        repository_id = arguments["context"].get("repository_id", repository_id)
+        target_commit = arguments["context"].get("target_commit", target_commit)
+    if not repository_id and not target_commit:
+        return None
+    return {"repository_id": repository_id, "source_revision": target_commit, "snapshot_id": arguments.get("snapshot_id")}
 
 
 def create_mcp_server(store: Any) -> FastMCP:

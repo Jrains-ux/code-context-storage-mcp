@@ -1,6 +1,7 @@
 from ..contracts import GRAPH_DIRECTIONS
 from ..validators import ValidationError
 from . import Handler
+from ..execution_context import build_execution_context, query_response
 
 
 class GraphReadsHandler(Handler):
@@ -17,9 +18,10 @@ class GraphReadsHandler(Handler):
         if statuses is None: statuses = ["accepted"]
         if not isinstance(statuses, list) or not statuses or any(status not in {"candidate", "accepted"} for status in statuses):
             raise ValidationError("include_statuses must contain candidate or accepted")
-        matches = self.store.semantic_terms({"repository_id": repository_id, "target_commit": target_commit}, terms, arguments.get("concept_id"), arguments.get("node_ids"), statuses, limit)
+        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))["snapshot_id"])
+        matches = self.store.semantic_terms(execution.query_context, terms, arguments.get("concept_id"), arguments.get("node_ids"), statuses, limit)
         matched_terms = {item["query_term"] for item in matches}
-        return {"matches": matches, "unmatched_terms": [term for term in terms if term.strip().lower() not in matched_terms], "truncated": len(matches) >= limit, "repository_id": repository_id, "target_commit": target_commit, "result_class": "candidate_structure" if "candidate" in statuses else "accepted_semantics"}
+        return query_response({"matches": matches, "unmatched_terms": [term for term in terms if term.strip().lower() not in matched_terms], "result_class": "candidate_structure" if "candidate" in statuses else "accepted_semantics", "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=len(matches) >= limit, truncation_reasons=["result_limit_reached"] if len(matches) >= limit else [])
 
     def rebuild_semantic_index(self, arguments):
         repository_id = arguments["repository_id"]; target_commit = arguments["target_commit"]
@@ -29,17 +31,21 @@ class GraphReadsHandler(Handler):
         if not arguments.get("repository_id") or not arguments.get("target_commit") or "node_ids" not in arguments:
             raise ValidationError("missing required node_batch_get parameters")
         c = {"repository_id": arguments["repository_id"], "target_commit": arguments["target_commit"]}
-        rows = self.store.nodes(c, arguments["node_ids"], arguments.get("file_path")); found = {row["node_id"] for row in rows}
-        return {"nodes": rows, "missing_node_ids": [item for item in arguments["node_ids"] if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
+        snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        rows = self.store.nodes(execution.query_context, arguments["node_ids"], arguments.get("file_path")); found = {row["node_id"] for row in rows}
+        return query_response({"nodes": rows, "missing_node_ids": [item for item in arguments["node_ids"] if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
 
     def get_evidence(self, arguments):
         if not arguments.get("repository_id") or not arguments.get("target_commit") or "evidence_ids" not in arguments:
             raise ValidationError("missing required evidence_batch_get parameters")
         c = {"repository_id": arguments["repository_id"], "target_commit": arguments["target_commit"]}
+        snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
         rows = self.store.evidence(c, arguments["evidence_ids"]); found = {row["evidence_id"] for row in rows}
         if not arguments.get("include_snippet"):
             for row in rows: row.pop("snippet", None)
-        return {"evidence": rows, "missing_evidence_ids": [item for item in arguments["evidence_ids"] if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}
+        return query_response({"evidence": rows, "missing_evidence_ids": [item for item in arguments["evidence_ids"] if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution, degraded=bool(found and len(found) < len(arguments["evidence_ids"])), degradation_reasons=["evidence_partial"] if found and len(found) < len(arguments["evidence_ids"]) else [])
 
     def get_graph_context(self, arguments):
         repository_id, target_commit = arguments.get("repository_id"), arguments.get("target_commit")
@@ -58,16 +64,18 @@ class GraphReadsHandler(Handler):
         edge_types=arguments.get("edge_types")
         if edge_types is not None and (not isinstance(edge_types,list) or any(not isinstance(item,str) or not item for item in edge_types)): raise ValidationError("edge_types must be an array of strings")
         c={"repository_id":repository_id,"target_commit":target_commit}
-        graph=self.store.graph(c,starts,direction,depth,edge_types,node_budget,edge_budget,stop_sub_kinds)
+        snapshot = self.store.resolve_published_snapshot(repository_id, target_commit, arguments.get("snapshot_id"))
+        execution = build_execution_context(repository_id=repository_id, source_revision=target_commit, snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
+        graph=self.store.graph(execution.query_context,starts,direction,depth,edge_types,node_budget,edge_budget,stop_sub_kinds)
         nodes,edges=graph["nodes"],graph["edges"]
         ids=[node["node_id"] for node in nodes]
-        semantics_for_evidence=self.store.semantics(c,ids) if "evidence" in include or "node_semantics" in include else []
+        semantics_for_evidence=self.store.semantics(execution.query_context,ids) if "evidence" in include or "node_semantics" in include else []
         semantics=semantics_for_evidence if "node_semantics" in include else []
         evidence_ids=[]
         for item in nodes+edges+semantics_for_evidence:
             for ref in item.get("evidence_refs",[]):
                 if ref not in evidence_ids:evidence_ids.append(ref)
-        evidence=self.store.evidence(c,evidence_ids) if "evidence" in include else []
+        evidence=self.store.evidence(execution.query_context,evidence_ids) if "evidence" in include else []
         summary={"observed_triggers":[],"state_changes":[],"data_changes":[],"side_effects":[]}
         def add(key,value):
             if isinstance(value,list): values=value
@@ -86,4 +94,4 @@ class GraphReadsHandler(Handler):
             if edge.get("edge_type") in {"calls_external","publishes"}: add("side_effects",edge.get("semantics",{}).get("summary"))
             if edge.get("edge_type") in {"reads","writes","transforms"}: add("data_changes",edge.get("semantics",{}).get("summary"))
         graph.update({"node_semantics":semantics,"evidence":evidence,"semantic_summary":summary})
-        return {**graph,"repository_id":repository_id,"target_commit":target_commit}
+        return query_response({**graph,"repository_id":repository_id,"target_commit":target_commit}, execution, truncated=graph.get("truncated"), truncation_reasons=graph.get("truncation_reasons", [graph["truncation_reason"]] if graph.get("truncation_reason") else []), degraded=bool(include and "evidence" in include and evidence_ids and not evidence), degradation_reasons=["evidence_partial"] if include and "evidence" in include and evidence_ids and not evidence else [])

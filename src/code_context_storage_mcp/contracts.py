@@ -26,6 +26,19 @@ GRAPH_TRUNCATION_REASONS = {
     "max_depth_reached",
     "stop_sub_kind_reached",
 }
+RESPONSE_STATUS_FIELDS = ("truncated", "truncation_reasons", "degraded", "degradation_reasons")
+DOMAIN_ERROR_CODES = {
+    "CONTEXT_REQUIRED": False,
+    "SNAPSHOT_NOT_PUBLISHED": False,
+    "SNAPSHOT_STALE": False,
+    "TRAVERSAL_BUDGET_EXCEEDED": False,
+    "ARTIFACT_CONFLICT": False,
+    "EVIDENCE_REQUIRED": False,
+    "CAS_VERSION_MISMATCH": True,
+    "SEMANTIC_EXPANSION_INCOMPLETE": False,
+    "IDEMPOTENCY_CONFLICT": False,
+    "VERSION_MISMATCH": False,
+}
 CODE_FACT_TOOLS = [
     "code_facts_validate", "code_facts_commit", "edge_validate", "edge_batch_upsert",
     "node_semantic_validate", "node_semantic_batch_upsert", "semantic_confirm", "graph_context_get",

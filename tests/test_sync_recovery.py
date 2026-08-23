@@ -65,7 +65,7 @@ def test_publish_failure_keeps_previous_published_snapshot_readable(tmp_path):
         active = store.active_snapshot("repo")
         with pytest.raises(ValidationError) as exc:
             handle(store, "publish", publish_args(store) | {"expected_parent_snapshot_id": "wrong"})
-        assert exc.value.code == "SNAPSHOT_PARENT_MISMATCH"
+        assert exc.value.code == "CAS_VERSION_MISMATCH"
         assert store.active_snapshot("repo") == active
         assert store.snapshot_catalog(first["snapshot_id"])["status"] == "published"
     finally:

@@ -147,9 +147,12 @@ def test_query_read_tools_return_complete_snapshot_and_apply_filters(store):
 
 def test_query_reads_report_missing_objects_and_validation_errors(store):
     router = ToolRouter(store)
-    assert router.dispatch("semantic_term_search", {"repository_id": "orders", "target_commit": COMMIT_A, "terms": ["missing"]})["unmatched_terms"] == ["missing"]
-    assert router.dispatch("business_context_list", {"repository_id": "orders", "target_commit": COMMIT_A})["contexts"] == []
-    assert router.dispatch("business_mapping_list", {"repository_id": "orders", "target_commit": COMMIT_A, "context_id": "missing"})["mappings"] == []
+    with pytest.raises(ValidationError, match="published snapshot"):
+        router.dispatch("semantic_term_search", {"repository_id": "orders", "target_commit": COMMIT_A, "terms": ["missing"]})
+    with pytest.raises(ValidationError, match="published snapshot"):
+        router.dispatch("business_context_list", {"repository_id": "orders", "target_commit": COMMIT_A})
+    with pytest.raises(ValidationError, match="published snapshot"):
+        router.dispatch("business_mapping_list", {"repository_id": "orders", "target_commit": COMMIT_A, "context_id": "missing"})
     with pytest.raises(ValidationError):
         router.dispatch("semantic_term_search", {"repository_id": "orders", "target_commit": COMMIT_A, "terms": [], "limit": 0})
 

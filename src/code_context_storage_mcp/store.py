@@ -8,10 +8,21 @@ from .entities import (
 ROOT=Path(__file__).resolve().parents[2]
 class Store:
  def __init__(self,database):
-  Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
+  Path(database).parent.mkdir(parents=True,exist_ok=True); self.db=sqlite3.connect(database, timeout=30, check_same_thread=False); self.db.row_factory=sqlite3.Row; self.db.execute('PRAGMA foreign_keys=ON')
   for migration in sorted((ROOT/'migrations').glob('*.sql')):
    if migration.name == '005_semantic_lifecycle.sql' and 'stale' in {row[1] for row in self.db.execute('PRAGMA table_info(node_semantic)')}: continue
-   self.db.executescript(migration.read_text(encoding='utf-8'))
+   if migration.name == '006_protocol_hardening.sql':
+    columns={row[1] for row in self.db.execute('PRAGMA table_info(idempotency_request)')}
+    for statement in migration.read_text(encoding='utf-8').split(';'):
+     statement=statement.strip()
+     if not statement: continue
+     if statement.upper().startswith('ALTER TABLE'):
+      column=statement.split('ADD COLUMN', 1)[1].strip().split()[0]
+      if column in columns: continue
+      columns.add(column)
+     self.db.execute(statement)
+   else:
+    self.db.executescript(migration.read_text(encoding='utf-8'))
   self.db.commit()
  def close(self): self.db.close()
  enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
@@ -306,7 +317,27 @@ class Store:
  def active_snapshot(self,repository_id):
   row=self.db.execute('SELECT * FROM active_snapshot WHERE repository_id=?',(repository_id,)).fetchone()
   return self.dec(row) if row else None
+ def resolve_published_snapshot(self, repository_id, target_commit=None, snapshot_id=None):
+  from .errors import SnapshotNotPublishedError, VersionMismatchError
+  selected_id = snapshot_id or ((self.active_snapshot(repository_id) or {}).get('snapshot_id'))
+  snapshot = self.snapshot_catalog(selected_id) if selected_id else None
+  if snapshot is None:
+   # Preserve read compatibility for pre-catalog fixtures, but never select a different revision.
+   has_rows = self.db.execute('''SELECT 1 FROM node WHERE repository_id=? AND target_commit=?
+    UNION ALL SELECT 1 FROM evidence WHERE repository_id=? AND source_revision=?
+    UNION ALL SELECT 1 FROM business_scope WHERE repository_id=? AND target_commit=?
+    UNION ALL SELECT 1 FROM business_context WHERE repository_id=? AND target_commit=? LIMIT 1''', (repository_id, target_commit, repository_id, target_commit, repository_id, target_commit, repository_id, target_commit)).fetchone() if target_commit else None
+   if has_rows and not self.db.execute('SELECT 1 FROM snapshot_catalog WHERE repository_id=? LIMIT 1', (repository_id,)).fetchone():
+    snapshot = {'snapshot_id': f'legacy-{repository_id}-{target_commit}', 'repository_id': repository_id, 'target_commit': target_commit, 'status': 'published', 'config_version': None}
+   else:
+    raise SnapshotNotPublishedError(repository_id, target_commit, selected_id)
+  if snapshot.get('status') != 'published':
+   raise SnapshotNotPublishedError(repository_id, target_commit, snapshot.get('snapshot_id'))
+  if snapshot.get('repository_id') != repository_id or (target_commit and snapshot.get('target_commit') != target_commit):
+   raise VersionMismatchError(repository_id, target_commit, snapshot.get('snapshot_id'), snapshot.get('target_commit'))
+  return snapshot
  def publish_snapshot(self,snapshot_id,repository_id,expected_parent_snapshot_id=None):
+  from .errors import CASVersionMismatchError
   from .validators import ValidationError
   with self.db:
    snapshot=self.snapshot_catalog(snapshot_id)
@@ -318,7 +349,7 @@ class Store:
    current=self.active_snapshot(repository_id)
    current_id=current['snapshot_id'] if current else None
    if current_id != expected_parent_snapshot_id:
-    raise ValidationError('active snapshot parent mismatch','SNAPSHOT_PARENT_MISMATCH',{'expected_parent_snapshot_id':expected_parent_snapshot_id,'actual_parent_snapshot_id':current_id})
+    raise CASVersionMismatchError(expected_parent_snapshot_id, current_id)
    version=(current['version'] + 1) if current else 1
    self.db.execute("UPDATE snapshot_catalog SET status='published',published_at=CURRENT_TIMESTAMP WHERE snapshot_id=?",(snapshot_id,))
    if current_id:
@@ -326,6 +357,30 @@ class Store:
    self.db.execute('''INSERT INTO active_snapshot(repository_id,snapshot_id,version) VALUES (?,?,?)
     ON CONFLICT(repository_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,version=excluded.version,updated_at=CURRENT_TIMESTAMP''',(repository_id,snapshot_id,version))
    return self.snapshot_catalog(snapshot_id) | {'version':version}
+ def claim_idempotency(self, tool_name, repository_id, target_commit, client_key, payload_sha256, owner_id):
+  key=(tool_name, repository_id, target_commit, client_key)
+  self.db.execute('BEGIN IMMEDIATE')
+  try:
+   row=self.db.execute('SELECT * FROM idempotency_request WHERE tool_name=? AND repository_id=? AND target_commit=? AND client_key=?',key).fetchone()
+   if row:
+    if row['payload_sha256'] != payload_sha256:
+     self.db.rollback(); return {'state':'conflict'}
+    state=row['status']
+    result=json.loads(row['result_json']) if row['result_json'] else None
+    error=json.loads(row['error_json']) if row['error_json'] else None
+    self.db.commit(); return {'state':state, 'result':result, 'error':error, 'owner_id':row['owner_id']}
+   self.db.execute('INSERT INTO idempotency_request(tool_name,repository_id,target_commit,client_key,payload_sha256,result_json,status,owner_id,error_json) VALUES (?,?,?,?,?,\'{}\',\'running\',?,NULL)', (*key,payload_sha256,owner_id))
+   self.db.commit(); return {'state':'owner', 'owner_id':owner_id}
+  except Exception:
+   self.db.rollback(); raise
+ def complete_idempotency(self, tool_name, repository_id, target_commit, client_key, owner_id, result):
+  with self.db:
+   cur=self.db.execute('UPDATE idempotency_request SET status=\'succeeded\',result_json=?,updated_at=CURRENT_TIMESTAMP WHERE tool_name=? AND repository_id=? AND target_commit=? AND client_key=? AND status=\'running\' AND owner_id=?',(self.enc(result),tool_name,repository_id,target_commit,client_key,owner_id))
+   if cur.rowcount != 1: raise RuntimeError('idempotency claim is no longer owned')
+ def fail_idempotency(self, tool_name, repository_id, target_commit, client_key, owner_id, error):
+  with self.db:
+   cur=self.db.execute('UPDATE idempotency_request SET status=\'failed\',error_json=?,updated_at=CURRENT_TIMESTAMP WHERE tool_name=? AND repository_id=? AND target_commit=? AND client_key=? AND status=\'running\' AND owner_id=?',(self.enc(error),tool_name,repository_id,target_commit,client_key,owner_id))
+   if cur.rowcount != 1: raise RuntimeError('idempotency claim is no longer owned')
  def nodes(self,c,ids=None,file_path=None):
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
@@ -450,4 +505,4 @@ class Store:
     seen_edges.add(edge['edge_id']); edges.append(edge)
   ordered_nodes=sorted(nodes,key=lambda item:(item['depth'],seed_order.index(item['node_id']) if item['node_id'] in seed_order else len(seed_order),item['node_id']))
   ordered_edges=sorted(edges,key=lambda item:(item['edge_id']))
-  return {'nodes':ordered_nodes,'edges':ordered_edges,'entry_node_ids':[node_id for node_id in seed_order if node_id in node_depth],'missing_start_node_ids':missing,'truncated':truncated,'truncation_reason':next((reason for reason in ('node_budget_exceeded','edge_budget_exceeded','stop_sub_kind_reached','max_depth_reached') if reason in reasons),None)}
+  return {'nodes':ordered_nodes,'edges':ordered_edges,'entry_node_ids':[node_id for node_id in seed_order if node_id in node_depth],'missing_start_node_ids':missing,'truncated':truncated,'truncation_reasons':reasons,'truncation_reason':next((reason for reason in ('node_budget_exceeded','edge_budget_exceeded','stop_sub_kind_reached','max_depth_reached') if reason in reasons),None)}

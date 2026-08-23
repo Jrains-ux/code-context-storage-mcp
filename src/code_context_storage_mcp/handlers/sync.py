@@ -49,12 +49,18 @@ class SyncHandler(Handler):
             "config_version": arguments["config_version"],
             "changes": changes,
         }
+        key = arguments.get("idempotency_key")
+        owner_id = None
+        if key:
+            claim = self.idempotency.claim("update", value["repository_id"], value["target_commit"], key, arguments)
+            if claim["state"] == "conflict":
+                raise ValidationError("idempotency key was used with a different payload", "IDEMPOTENCY_CONFLICT")
+            if claim["state"] == "succeeded":
+                return claim["result"] or {}
+            if claim["state"] == "running":
+                return {"status": "running", "idempotent_replay": True, "retryable": True}
+            owner_id = claim["owner_id"]
         try:
-            key = arguments.get("idempotency_key")
-            if key:
-                replay = self.idempotency.lookup("update", value["repository_id"], value["target_commit"], key, arguments)
-                if replay is not None:
-                    return replay
             self.store.create_sync_operation(payload)
             run = {
                 "run_id": "run-" + payload["operation_id"],
@@ -78,10 +84,14 @@ class SyncHandler(Handler):
                 self.store.mark_stale_for_event(event)
             result = self._operation_result(payload, "accepted")
             if key:
-                self.idempotency.record("update", value["repository_id"], value["target_commit"], key, arguments, result)
+                self.idempotency.complete("update", value["repository_id"], value["target_commit"], key, owner_id, result)
             return result
-        except IdempotencyConflict as exc:
-            raise ValidationError(str(exc), "IDEMPOTENCY_CONFLICT", exc.details) from exc
+        except Exception as exc:
+            if key and owner_id:
+                self.idempotency.fail("update", value["repository_id"], value["target_commit"], key, owner_id, {"code": getattr(exc, "code", "WRITE_FAILED"), "message": str(exc), "details": getattr(exc, "details", {}), "retryable": getattr(exc, "retryable", False)})
+            if isinstance(exc, IdempotencyConflict):
+                raise ValidationError(str(exc), "IDEMPOTENCY_CONFLICT", exc.details) from exc
+            raise
 
     def detect_conflicts(self, arguments):
         operation = self._operation(arguments)
@@ -162,21 +172,34 @@ class SyncHandler(Handler):
         manifest = self._manifest(arguments, operation)
         if not manifest:
             raise ValidationError("manifest is required", "SYNC_GATE_BLOCKED")
-        snapshot_id = "snapshot-" + uuid.uuid4().hex
-        self.store.create_snapshot_catalog({"snapshot_id": snapshot_id, "manifest_id": manifest["manifest"]["manifest_id"], "operation_id": operation["operation_id"], "repository_id": operation["repository_id"], "target_commit": operation["target_commit"], "status": "staging", "parent_snapshot_id": arguments.get("expected_parent_snapshot_id"), "artifact_hash": manifest["manifest"]["manifest_hash"], "metadata": {"coverage": gate["coverage"]}})
-        expected = arguments.get("expected_parent_snapshot_id")
-        try:
-            published = self.store.publish_snapshot(snapshot_id, operation["repository_id"], expected)
-        except ValidationError:
-            self.store.db.execute("UPDATE snapshot_catalog SET status='rejected' WHERE snapshot_id=?", (snapshot_id,))
-            raise
-        self.store.update_sync_status(operation["operation_id"], "published")
-        operation = self.store.sync_operation(operation["operation_id"])
-        result = self._result(operation, "published", {"snapshot_id": snapshot_id, "rollback_snapshot_id": published.get("parent_snapshot_id")})
         key = arguments.get("idempotency_key")
+        owner_id = None
         if key:
-            self.idempotency.record("publish", operation["repository_id"], operation["target_commit"], key, arguments, result)
-        return result
+            claim = self.idempotency.claim("publish", operation["repository_id"], operation["target_commit"], key, arguments)
+            if claim["state"] == "conflict":
+                raise ValidationError("idempotency key was used with a different payload", "IDEMPOTENCY_CONFLICT")
+            if claim["state"] == "succeeded":
+                return claim["result"] or {}
+            if claim["state"] == "running":
+                return {"status": "running", "retryable": True}
+            owner_id = claim["owner_id"]
+        snapshot_id = "snapshot-" + uuid.uuid4().hex
+        try:
+            self.store.create_snapshot_catalog({"snapshot_id": snapshot_id, "manifest_id": manifest["manifest"]["manifest_id"], "operation_id": operation["operation_id"], "repository_id": operation["repository_id"], "target_commit": operation["target_commit"], "status": "staging", "parent_snapshot_id": arguments.get("expected_parent_snapshot_id"), "artifact_hash": manifest["manifest"]["manifest_hash"], "metadata": {"coverage": gate["coverage"]}})
+            expected = arguments.get("expected_parent_snapshot_id")
+            published = self.store.publish_snapshot(snapshot_id, operation["repository_id"], expected)
+            self.store.update_sync_status(operation["operation_id"], "published")
+            operation = self.store.sync_operation(operation["operation_id"])
+            result = self._result(operation, "published", {"snapshot_id": snapshot_id, "rollback_snapshot_id": published.get("parent_snapshot_id")})
+            if key:
+                self.idempotency.complete("publish", operation["repository_id"], operation["target_commit"], key, owner_id, result)
+            return result
+        except Exception as exc:
+            if key and owner_id:
+                self.idempotency.fail("publish", operation["repository_id"], operation["target_commit"], key, owner_id, {"code": getattr(exc, "code", "WRITE_FAILED"), "message": str(exc), "details": getattr(exc, "details", {}), "retryable": getattr(exc, "retryable", False)})
+            if self.store.snapshot_catalog(snapshot_id):
+                self.store.db.execute("UPDATE snapshot_catalog SET status='rejected' WHERE snapshot_id=?", (snapshot_id,))
+            raise
 
     def job(self, arguments):
         operation = self._operation(arguments)

@@ -176,7 +176,7 @@ def test_complete_manifest_publishes_and_wrong_parent_preserves_active(tmp_path)
         active = store.active_snapshot("repo")
         with pytest.raises(ValidationError) as exc:
             handle(store, "publish", args | {"manifest_id": "manifest-1", "expected_parent_snapshot_id": "wrong"})
-        assert exc.value.code == "SNAPSHOT_PARENT_MISMATCH"
+        assert exc.value.code == "CAS_VERSION_MISMATCH"
         assert store.active_snapshot("repo") == active
     finally:
         store.close()

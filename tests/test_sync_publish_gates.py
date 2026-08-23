@@ -72,7 +72,7 @@ def test_publish_snapshot_cas_rejects_wrong_parent_without_mutation(tmp_path):
         })
         with pytest.raises(ValidationError) as exc:
             store.publish_snapshot("snapshot-1", "repo", "wrong-parent")
-        assert exc.value.code == "SNAPSHOT_PARENT_MISMATCH"
+        assert exc.value.code == "CAS_VERSION_MISMATCH"
         assert store.active_snapshot("repo") is None
         assert store.snapshot_catalog("snapshot-1")["status"] == "staging"
     finally:
