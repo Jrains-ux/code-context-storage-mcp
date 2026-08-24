@@ -44,7 +44,7 @@ def complete_manifest(store, operation_id, manifest_id="manifest-1"):
 class StdioMcpClient:
     def __init__(self, database):
         env = {**os.environ, "PYTHONPATH": str(__import__("pathlib").Path(__file__).parents[2] / "src")}
-        self.process = subprocess.Popen([sys.executable, "-m", "code_context_storage_mcp.server", "--database", str(database)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+        self.process = subprocess.Popen([sys.executable, "-m", "code_context_storage_mcp.server", "--database", str(database)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", env=env)
         self.sequence = 0
         self._send({"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "fixture", "version": "1"}}})
         self._read()
@@ -63,7 +63,11 @@ class StdioMcpClient:
         response = self._read()
         if "error" in response:
             return response
-        return json.loads(response["result"]["content"][0]["text"])
+        text = response["result"]["content"][0]["text"]
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            return {"error": {"code": "MCP_TOOL_ERROR", "message": text}}
 
     def close(self):
         if self.process.poll() is None:

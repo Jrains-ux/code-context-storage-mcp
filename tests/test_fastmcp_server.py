@@ -84,7 +84,9 @@ def test_fastmcp_tool_calls_router(monkeypatch):
         )
     )
 
-    assert result.structured_content == {"ok": True}
+    assert result.structured_content["ok"] is True
+    assert result.structured_content["schema_version"] == "mcp.v2"
+    assert result.structured_content["tool_version"] == "code-context-mcp/2.0"
     assert called == [(
         "node_batch_get",
         {"repository_id": "r", "target_commit": "c", "node_ids": []},

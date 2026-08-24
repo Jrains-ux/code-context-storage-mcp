@@ -1,0 +1,5 @@
+{
+  "required_prefix": ["skill.trigger", "skill.parsed"],
+  "required_downstream_events": ["mcp.request", "mcp.response"],
+  "forbidden": ["store.read", "store.write", "git.read", "git.write"]
+}

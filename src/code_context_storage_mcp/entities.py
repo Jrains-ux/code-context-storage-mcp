@@ -74,27 +74,27 @@ class SemanticRecord(Record):
 class BusinessScopeRecord(Record):
     _tuple_fields = {"evidence_refs"}
     scope_id: str; repository_id: str; target_commit: str; name: str; summary: str; evidence_refs: tuple[str, ...]; status: str; source: str
-    display_name: str = ""; description: str = ""
+    display_name: str = ""; description: str = ""; snapshot_id: str | None = None
 
 
 @dataclass(frozen=True)
 class BusinessDomainRecord(Record):
     _tuple_fields = {"evidence_refs"}
     domain_id: str; scope_id: str; repository_id: str; target_commit: str; name: str; summary: str; evidence_refs: tuple[str, ...]; status: str; source: str
-    display_name: str = ""; description: str = ""
+    display_name: str = ""; description: str = ""; snapshot_id: str | None = None
 
 
 @dataclass(frozen=True)
 class BusinessConceptRecord(Record):
     _tuple_fields = {"aliases", "entry_rules", "evidence_refs"}
     concept_id: str; domain_id: str; repository_id: str; target_commit: str; name: str; normalized_name: str; summary: str; evidence_refs: tuple[str, ...]; status: str; source: str
-    concept: str = ""; display_name: str = ""; type: str = "flow"; aliases: tuple[str, ...] = (); entry_rules: tuple[Any, ...] = ()
+    concept: str = ""; display_name: str = ""; type: str = "flow"; aliases: tuple[str, ...] = (); entry_rules: tuple[Any, ...] = (); snapshot_id: str | None = None
 
 
 @dataclass(frozen=True)
 class BusinessContextRecord(Record):
     _tuple_fields = {"trigger_node_ids", "evidence_refs"}
-    context_id: str; concept_id: str; repository_id: str; target_commit: str; name: str; summary: str; trigger_node_ids: tuple[str, ...]; evidence_refs: tuple[str, ...]; status: str; source: str
+    context_id: str; concept_id: str; repository_id: str; target_commit: str; name: str; summary: str; trigger_node_ids: tuple[str, ...]; evidence_refs: tuple[str, ...]; status: str; source: str; snapshot_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -112,7 +112,7 @@ class BusinessMappingStepRecord(Record):
 @dataclass(frozen=True)
 class BusinessMappingRecord(Record):
     _tuple_fields = {"preconditions", "state_changes", "data_changes", "side_effects", "nodes", "edges", "evidence_refs", "steps"}
-    mapping_id: str; repository_id: str; target_commit: str; biz_id: str; scope_id: str; domain_id: str; concept_id: str; context_id: str; document_type: str; title: str; requirement: str; summary: str; preconditions: tuple[Any, ...]; trigger: dict[str, Any]; state_changes: tuple[Any, ...]; data_changes: tuple[Any, ...]; side_effects: tuple[Any, ...]; nodes: tuple[Any, ...]; edges: tuple[Any, ...]; evidence_refs: tuple[str, ...]; status: str; source: str; created_at: str; updated_at: str; steps: tuple[BusinessMappingStepRecord, ...]; confidence: float | None = None; confirmed_by: str | None = None; stale_reason: str | None = None
+    mapping_id: str; repository_id: str; target_commit: str; biz_id: str; scope_id: str; domain_id: str; concept_id: str; context_id: str; document_type: str; title: str; requirement: str; summary: str; preconditions: tuple[Any, ...]; trigger: dict[str, Any]; state_changes: tuple[Any, ...]; data_changes: tuple[Any, ...]; side_effects: tuple[Any, ...]; nodes: tuple[Any, ...]; edges: tuple[Any, ...]; evidence_refs: tuple[str, ...]; status: str; source: str; created_at: str; updated_at: str; steps: tuple[BusinessMappingStepRecord, ...]; confidence: float | None = None; confirmed_by: str | None = None; stale_reason: str | None = None; snapshot_id: str | None = None
 
     def to_record(self) -> dict[str, Any]:
         record = super().to_record()

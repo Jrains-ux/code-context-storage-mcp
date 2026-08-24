@@ -1,0 +1,11 @@
+{
+  "repository_id": "order-service",
+  "scope": {"scope_id": "order", "name": "order", "summary": "order lifecycle", "display_name": "Order", "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-timeout"]},
+  "domain": {"domain_id": "order.lifecycle", "scope_id": "order", "name": "lifecycle", "summary": "order lifecycle", "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-timeout"]},
+  "concept": {"concept_id": "order.lifecycle.timeout_close", "domain_id": "order.lifecycle", "name": "timeout close", "normalized_name": "timeout close", "concept": "timeout_close", "summary": "close unpaid orders", "type": "flow", "aliases": ["automatic close", "payment timeout"], "entry_rules": [{"repository_name": "order-service", "path": "com.example.order.OrderTimeoutConsumer#onMessage", "class_name_equals": "OrderTimeoutConsumer", "method_name_equals": "onMessage"}], "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-timeout"]},
+  "contexts": [
+    {"context_id": "unpaid-order-timeout", "concept_id": "order.lifecycle.timeout_close", "name": "unpaid timeout", "summary": "automatic close after timeout", "trigger_node_ids": ["node-timeout"], "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-timeout"]},
+    {"context_id": "manual-order-close", "concept_id": "order.lifecycle.timeout_close", "name": "manual close", "summary": "user closes order", "trigger_node_ids": ["node-close"], "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-close"]},
+    {"context_id": "admin-order-close", "concept_id": "order.lifecycle.timeout_close", "name": "admin close", "summary": "admin closes order", "trigger_node_ids": ["node-close"], "status": "candidate", "source": "ai_inferred", "evidence_refs": ["ev-close"]}
+  ]
+}

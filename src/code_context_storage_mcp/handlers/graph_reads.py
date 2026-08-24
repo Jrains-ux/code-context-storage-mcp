@@ -60,15 +60,26 @@ class GraphReadsHandler(Handler):
         return query_response({"nodes": rows, "missing_node_ids": [item for item in arguments["node_ids"] if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution)
 
     def get_evidence(self, arguments):
-        if not arguments.get("repository_id") or not arguments.get("target_commit") or "evidence_ids" not in arguments:
-            raise ValidationError("missing required evidence_batch_get parameters")
+        if not arguments.get("repository_id") or not arguments.get("target_commit"):
+            raise ValidationError("repository_id and target_commit are required", "CONTEXT_REQUIRED")
         c = {"repository_id": arguments["repository_id"], "target_commit": arguments["target_commit"]}
         snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
+        c["snapshot_id"] = snapshot["snapshot_id"]
         execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
-        rows = self.store.evidence(c, arguments["evidence_ids"]); found = {row["evidence_id"] for row in rows}
+        requested = list(dict.fromkeys(arguments.get("evidence_ids") or []))
+        if arguments.get("node_ids"):
+            node_rows = self.store.nodes(execution.query_context, arguments["node_ids"])
+            requested.extend(ref for row in node_rows for ref in row.get("evidence_refs", []))
+        if arguments.get("edge_ids"):
+            edge_rows = self.store.edges(execution.query_context, arguments["edge_ids"])
+            requested.extend(ref for row in edge_rows for ref in row.get("evidence_refs", []))
+        requested = list(dict.fromkeys(requested))
+        if not requested:
+            raise ValidationError("one of evidence_ids, node_ids or edge_ids is required", "EVIDENCE_REQUIRED")
+        rows = self.store.evidence(c, requested); found = {row["evidence_id"] for row in rows}
         if not arguments.get("include_snippet"):
             for row in rows: row.pop("snippet", None)
-        return query_response({"evidence": rows, "missing_evidence_ids": [item for item in arguments["evidence_ids"] if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution, degraded=bool(found and len(found) < len(arguments["evidence_ids"])), degradation_reasons=["evidence_partial"] if found and len(found) < len(arguments["evidence_ids"]) else [])
+        return query_response({"evidence": rows, "missing_evidence_ids": [item for item in requested if item not in found], "repository_id": c["repository_id"], "target_commit": c["target_commit"]}, execution, degraded=bool(found and len(found) < len(requested)), degradation_reasons=["evidence_partial"] if found and len(found) < len(requested) else [])
 
     def get_graph_context(self, arguments):
         repository_id, target_commit = arguments.get("repository_id"), arguments.get("target_commit")
@@ -152,7 +163,8 @@ class GraphReadsHandler(Handler):
     def find_paths(self, arguments):
         repository_id, target_commit, execution = self._snapshot_execution(arguments)
         policy = validate_traversal_policy(arguments.get("traversal_policy"))
-        starts, targets = arguments.get("start_node_ids", []), set(arguments.get("target_node_ids", []))
+        starts = arguments.get("start_node_ids") or ([arguments["from_node_id"]] if arguments.get("from_node_id") else [])
+        targets = set(arguments.get("target_node_ids") or ([arguments["to_node_id"]] if arguments.get("to_node_id") else []))
         graph = self.store.graph(execution.query_context, starts, "out", policy["max_depth"], policy["allowed_edge_types"], policy["max_nodes"], policy["max_edges"], policy["stop_node_kinds"])
         paths, more = find_simple_paths(graph["nodes"], graph["edges"], starts, targets, policy["max_depth"], arguments.get("max_paths", 20))
         return query_response({"paths": paths, "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=graph["truncated"] or more, truncation_reasons=graph["truncation_reasons"] + (["max_paths_reached"] if more else []))
@@ -160,7 +172,7 @@ class GraphReadsHandler(Handler):
     def analyze_impact(self, arguments):
         repository_id, target_commit, execution = self._snapshot_execution(arguments)
         policy = validate_traversal_policy(arguments.get("traversal_policy"))
-        starts = arguments.get("start_node_ids") or arguments.get("node_ids")
+        starts = arguments.get("start_node_ids") or arguments.get("node_ids") or ([arguments["node_id"]] if arguments.get("node_id") else [])
         direction = arguments.get("direction", policy["direction"])
         graph = self.store.graph(execution.query_context, starts, direction, policy["max_depth"], policy["allowed_edge_types"], policy["max_nodes"], policy["max_edges"], policy["stop_node_kinds"])
         impact = classify_impact(graph["nodes"], graph["edges"], starts, direction)

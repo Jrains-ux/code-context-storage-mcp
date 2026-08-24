@@ -88,7 +88,8 @@ def validate_evidence(e, ctx):
         raise ValidationError("invalid evidence range")
     if e.get("snippet") is not None and e.get("snippet_hash"):
         h=hashlib.sha256(e["snippet"].encode()).hexdigest()
-        if h != e["snippet_hash"]: raise ValidationError("snippet_hash mismatch")
+        expected=e["snippet_hash"].split(":",1)[-1]
+        if h != expected: raise ValidationError("snippet_hash mismatch")
 
 def validate_evidence_refs(refs, evidence_by_id, ctx, field="evidence_refs"):
     refs = tuple(refs or ())

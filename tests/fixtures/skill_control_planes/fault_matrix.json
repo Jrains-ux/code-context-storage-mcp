@@ -1,0 +1,9 @@
+{
+  "parser": {"phase": "ingest", "error_code": "PARSER_FAILED", "retryable": false, "classification": "SYNTHETIC_E2E"},
+  "storage": {"phase": "ingest", "error_code": "STORAGE_TEMPORARY", "retryable": true, "classification": "BLACKBOX_UNPROVABLE_FAILURE_INJECTION"},
+  "semantic_provider": {"phase": "query", "error_code": "SEMANTIC_PROVIDER_TIMEOUT", "retryable": true, "classification": "BLACKBOX_UNPROVABLE_FAILURE_INJECTION"},
+  "external_push": {"phase": "push", "error_code": "EXTERNAL_PUSH_FAILED", "retryable": true, "classification": "PUBLIC_PROTOCOL_ONLY"},
+  "cancel": {"phase": "job", "error_code": "JOB_CANCELLED", "retryable": false, "classification": "SYNTHETIC_E2E"},
+  "timeout": {"phase": "job", "error_code": "JOB_TIMEOUT", "retryable": true, "classification": "BLACKBOX_UNPROVABLE_TIMEOUT"},
+  "checkpoint": {"phase": "job", "error_code": "CHECKPOINT_NOT_RESUMABLE", "retryable": false, "classification": "SYNTHETIC_E2E"}
+}

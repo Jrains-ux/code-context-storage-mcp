@@ -146,7 +146,9 @@ class SyncHandler(Handler):
             else:
                 expected = len({item["object_id"] for item in items if item["artifact_type"] == artifact_type})
             completed_items = [item for item in items if item["artifact_type"] == artifact_type and item["status"] == "completed"]
-            completed = len(required_files & {item.get("file_path") for item in completed_items}) if dimension == "files" else len({item["object_id"] for item in completed_items})
+            completed = (len(required_files & {item.get("file_path") for item in completed_items})
+                         if dimension == "files" and required_files
+                         else len({item["object_id"] for item in completed_items}))
             ratio = 1.0 if expected == 0 else completed / expected
             coverage[dimension] = {"expected": expected, "completed": completed, "ratio": ratio}
         if manifest and manifest["manifest"]["status"] != "completed":
@@ -162,6 +164,18 @@ class SyncHandler(Handler):
         operation = self._operation(arguments)
         if not arguments.get("run_id") or not arguments.get("manifest_id"):
             raise ValidationError("publish requires run_id and manifest_id", "SYNC_GATE_BLOCKED")
+        if arguments.get("idempotency_key"):
+            replay = self.idempotency.lookup("publish", operation["repository_id"], operation["target_commit"], arguments["idempotency_key"], arguments)
+            if replay is not None:
+                return replay
+        # CAS is a publish precondition. Check it before expensive dependency
+        # gates so callers receive the deterministic conflict code when the
+        # active pointer already moved.
+        expected_parent = arguments.get("expected_parent_snapshot_id")
+        active = self.store.get_active_snapshot(operation["repository_id"])
+        active_id = active.get("snapshot_id") if active else None
+        if active_id != expected_parent:
+            raise ValidationError("active snapshot changed", "CAS_VERSION_MISMATCH", retryable=True)
         run = self.store.analysis_run(arguments["run_id"])
         if not run or run["operation_id"] != operation["operation_id"]:
             raise ValidationError("run does not belong to operation", "SYNC_GATE_BLOCKED")
@@ -195,6 +209,16 @@ class SyncHandler(Handler):
                     "artifact_hash": manifest["manifest"].get("manifest_hash", ""),
                 })
             snapshot_id = staging["snapshot_id"]
+            # Generate structural business candidates only when the staging
+            # snapshot has no explicit business catalog. Explicit catalog data
+            # supplied by a caller must remain authoritative.
+            existing_business = self.store.business_directory({"repository_id": operation["repository_id"], "target_commit": operation["target_commit"], "snapshot_id": snapshot_id})
+            if not any(existing_business.values()):
+                projection_context = {"repository_id": operation["repository_id"], "target_commit": operation["target_commit"]}
+                nodes = self.store.nodes(projection_context)
+                edges = self.store.query_edges(projection_context)
+                evidence = self.store.evidence(projection_context, sorted(self.store.evidence_ids(projection_context)))
+                self.service._project_business_candidates(operation, snapshot_id, nodes, edges, evidence)
             if staging["manifest_id"] != manifest["manifest"]["manifest_id"]:
                 self.store.db.execute("UPDATE snapshot_catalog SET manifest_id=? WHERE snapshot_id=?", (manifest["manifest"]["manifest_id"], snapshot_id))
             published = self.store.publish_snapshot_cas(operation["operation_id"], snapshot_id, manifest["manifest"]["manifest_id"], arguments.get("expected_parent_snapshot_id"))
@@ -218,8 +242,10 @@ class SyncHandler(Handler):
         if action == "cancel" and run:
             self.store.update_analysis_run(run["run_id"], "cancelled", "cancelled", run.get("progress", {}), {"code": "CANCELLED"})
             operation = self.store.update_sync_status(operation["operation_id"], "cancelled", {"code": "CANCELLED"})
-        elif action == "retry" and run and run["status"] == "failed":
-            self.store.update_analysis_run(run["run_id"], "running", "retrying", run.get("progress", {}))
+        elif action in {"retry", "resume"} and run and run["status"] == "failed":
+            if action == "resume" and not run.get("checkpoint_id"):
+                raise ValidationError("job has no checkpoint", "CHECKPOINT_NOT_FOUND")
+            self.store.update_analysis_run(run["run_id"], "running", "resuming" if action == "resume" else "retrying", run.get("progress", {}))
             operation = self.store.update_sync_status(operation["operation_id"], "accepted")
         return self._result(operation, operation["status"], {"job_id": operation["operation_id"], "error": operation.get("error")})
 

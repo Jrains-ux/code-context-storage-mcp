@@ -1,0 +1,9 @@
+{
+  "repository_id": "order-service",
+  "source_revision": "commit-a1",
+  "snapshot_id": "snap-order-commit-a1",
+  "concept_id": "order.lifecycle.close",
+  "context_ids": ["user-close-order", "timeout-auto-close", "admin-force-close"],
+  "mapping_status": "candidate",
+  "disjoint": true
+}

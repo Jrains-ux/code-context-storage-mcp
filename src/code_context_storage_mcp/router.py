@@ -6,6 +6,11 @@ from .handlers.graph_reads import GraphReadsHandler
 from .handlers.business_records import BusinessRecordsHandler
 from .handlers.sync import SyncHandler
 from .services.sync_service import SyncService
+from .services.query_service import QueryService
+from .services.query_trace_service import QueryTraceService
+from .services.push_service import PushService
+from .services.skill_runner_service import SkillRunnerService
+from .services.module07_service import Module07Service
 from .admin_boundary import unsupported_result
 
 
@@ -16,6 +21,11 @@ class ToolRouter:
         self.business_records = BusinessRecordsHandler(store)
         self.sync = SyncHandler(store)
         self.sync_service = SyncService(store)
+        self.query_trace = QueryTraceService()
+        self.query_service = QueryService(store, self.query_trace)
+        self.push_service = PushService(store)
+        self.skill_runner = SkillRunnerService(self)
+        self.module07 = Module07Service(store)
         self._mapping = {
             "code_facts_validate": self.code_facts.validate_facts,
             "code_facts_commit": lambda arguments: self.code_facts.commit(arguments),
@@ -35,8 +45,15 @@ class ToolRouter:
             "business_mappings_batch_upsert": self.business_records.upsert_mappings,
             "business_coverage_record": self.business_records.record_coverage,
             "business_directory_get": self.business_records.get_directory,
+            "list_scopes": self.business_records.list_scopes,
+            "list_domains": self.business_records.list_domains,
+            "list_concepts": self.business_records.list_concepts,
             "business_context_list": self.business_records.list_contexts,
+            "list_contexts": self.business_records.list_contexts,
+            "dict_write": self.business_records.dict_write,
+            "dict_read": self.business_records.dict_read,
             "business_mapping_list": self.business_records.list_mappings,
+            "search_paths": self.business_records.search_paths,
             "semantic_term_search": self.graph_reads.search_semantic_terms,
             "search_nodes": self.graph_reads.search_nodes,
             "get_edges": self.graph_reads.get_edges,
@@ -50,14 +67,45 @@ class ToolRouter:
             "business_mapping_expand": self.business_records.mapping_expand,
             "business_mapping_reverse": self.business_records.mapping_reverse,
             "business_mapping_confirm": self.business_records.mapping_confirm,
+            "confirm": self.business_records.mapping_confirm,
+            "confirmation_audit": self.business_records.confirmation_audit,
+            "business_fts_rebuild": lambda arguments: self.business_records.rebuild_fts(arguments),
+            "ingest": self.sync_service.ingest,
             "update": self.sync_service.update,
             "detect_conflicts": lambda arguments: self.sync_service.detect_conflicts(arguments["operation_id"], arguments["context"]),
             "check_coverage": self.sync_service.check_coverage,
             "publish": self.sync_service.publish,
             "job": self.sync_service.job,
             "status": self.sync_service.status,
+            "stale_event": self.sync_service.stale_event,
+            "stale_event_read": self.sync_service.stale_event_read,
+            "evidence_verify": self.sync_service.evidence_verify,
+            "snapshot_catalog": self.sync_service.snapshot_catalog,
+            "job_cancel": lambda arguments: self.sync_service.job({**arguments, "action": "cancel"}),
+            "job_resume": lambda arguments: self.sync_service.job({**arguments, "action": "resume"}),
+            "push": self.push_service.push,
+            "query": self.query_service.query,
+            "query_trace_read": self.query_trace.read,
+            "skill_trigger": self.skill_runner.trigger,
+            "skill_status": self.skill_runner.status,
+            "skill_events": self.skill_runner.events,
+            "mining_discover": self.module07.mining_discover,
+            "mining_run": self.module07.mining_run,
+            "knowledge_generate": self.module07.knowledge_generate,
+            "knowledge_confirm": self.module07.knowledge_confirm,
+            "knowledge_reject": self.module07.knowledge_reject,
+            "knowledge_command_status": self.module07.knowledge_command_status,
+            "evaluation_golden_set": self.module07.evaluation_golden_set,
+            "evaluation_run": self.module07.evaluation_run,
+            "evaluation_get": self.module07.evaluation_get,
+            "snapshot_switch": self.module07.snapshot_switch,
+            "snapshot_cleanup": self.module07.snapshot_cleanup,
+            "health": self.module07.health,
+            "index_rebuild": self.module07.index_rebuild,
+            "export": self.module07.export,
+            "confirmation_audit": self.module07.audit,
         }
-        self._mapping.update({name: lambda arguments, operation=name: unsupported_result(operation) for name in ("snapshot_list", "snapshot_switch", "snapshot_delete", "stale_mapping_cleanup", "health_check", "export_json", "export_csv")})
+        self._mapping.update({name: lambda arguments, operation=name: unsupported_result(operation) for name in ("snapshot_list", "snapshot_delete", "stale_mapping_cleanup", "health_check", "export_json", "export_csv")})
 
     def dispatch(self, tool_name, arguments):
         resolved = COMPATIBILITY_ALIASES.get(tool_name, tool_name)

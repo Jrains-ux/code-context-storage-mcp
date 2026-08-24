@@ -1,0 +1,9 @@
+{
+  "bootstrap": {"trigger_text": "初始化索引并构建代码图谱", "payload": {"repository_id": "spring-boot-demo-29-1", "config_version": "cfg-v1"}},
+  "sync": {"trigger_text": "同步代码变更", "payload": {"repository_id": "repo-orders", "target_commit": "content:target", "baseline_commit": "content:base", "changes": [], "scope": {"paths": ["."]}, "config_version": "cfg-v1"}},
+  "query": {"trigger_text": "查询订单超时关闭调用链", "payload": {"repository_id": "repo-orders", "snapshot_id": "snap-published-001", "source_revision": "content:target", "query": "订单超时"}},
+  "mining": {"trigger_text": "发现业务候选", "payload": {"repository_id": "repo-orders"}},
+  "knowledge_generate": {"trigger_text": "生成已确认知识", "payload": {"repository_id": "repo-orders"}},
+  "evaluation": {"trigger_text": "评估查询质量", "payload": {"repository_id": "repo-orders"}},
+  "admin": {"trigger_text": "查看快照目录", "payload": {"repository_id": "repo-orders"}}
+}

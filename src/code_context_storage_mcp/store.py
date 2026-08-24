@@ -99,6 +99,45 @@ class Store:
     for step in sorted(mapping['steps'],key=lambda item:item['order']):
      self._insert('biz_mapping_step',{**step,'mapping_id':mapping['mapping_id'],'step_order':step['order']},('mapping_id','step_id'))
  def save_business_mapping(self,mapping): self.atomic_business_mappings([mapping.to_record()])
+ def rebuild_business_fts(self, c):
+  import re, unicodedata
+  def tokens(value):
+   text=unicodedata.normalize('NFKC', str(value or '')).casefold()
+   words=re.findall(r'[a-z0-9_]+|[\u4e00-\u9fff]', text)
+   return {item for item in words if item}
+  rows=[]
+  directory=self.business_directory(c)
+  for kind, key, fields in (('scope','scope_id',('name','display_name','summary')),('domain','domain_id',('name','display_name','summary')),('concept','concept_id',('name','display_name','normalized_name','summary','concept')),('context','context_id',('name','summary'))):
+   source={'scope':directory['scopes'],'domain':directory['domains'],'concept':directory['concepts'],'context':self.business_contexts(c)}[kind]
+   for item in source:
+    aliases=item.get('aliases',[])
+    values=[item.get(field,'') for field in fields]+list(aliases)
+    for token in set().union(*(tokens(value) for value in values)):
+     rows.append((c['repository_id'],c['target_commit'],c.get('snapshot_id'),kind,item[key],token,0.0,item.get('status','active'),self.enc(aliases)))
+  for mapping in self.business_mappings(c):
+   values=[mapping.get('title'),mapping.get('requirement'),mapping.get('summary')]
+   for token in set().union(*(tokens(value) for value in values)):
+    rows.append((c['repository_id'],c['target_commit'],c.get('snapshot_id'),'mapping',mapping['mapping_id'],token,0.0,mapping.get('decision_status') or mapping.get('status','candidate'),'[]'))
+  with self.db:
+   self.db.execute('DELETE FROM business_fts WHERE repository_id=? AND target_commit=? AND (snapshot_id=? OR snapshot_id IS NULL)',(c['repository_id'],c['target_commit'],c.get('snapshot_id')))
+   self.db.executemany('INSERT OR REPLACE INTO business_fts(repository_id,target_commit,snapshot_id,entity_type,entity_id,normalized_token,rank,status,aliases_json) VALUES (?,?,?,?,?,?,?,?,?)',rows)
+  return {'indexed_entries':len(rows),'repository_id':c['repository_id'],'target_commit':c['target_commit'],'snapshot_id':c.get('snapshot_id')}
+ def search_business_fts(self,c,query,entity_types=None,statuses=None,limit=20,offset=0,match='AND'):
+  import re, unicodedata
+  text=unicodedata.normalize('NFKC',str(query or '')).casefold()
+  terms=re.findall(r'[a-z0-9_]+|[\u4e00-\u9fff]',text)
+  if not terms:return {'items':[],'total':0,'truncated':False,'terms':[]}
+  clauses=['repository_id=?','target_commit=?']; args=[c['repository_id'],c['target_commit']]
+  if c.get('snapshot_id'): clauses.append('(snapshot_id=? OR snapshot_id IS NULL)'); args.append(c['snapshot_id'])
+  if entity_types: clauses.append('entity_type IN ('+','.join('?'*len(entity_types))+')'); args.extend(entity_types)
+  if statuses: clauses.append('status IN ('+','.join('?'*len(statuses))+')'); args.extend(statuses)
+  rows=[self.dec(row) for row in self.db.execute('SELECT * FROM business_fts WHERE '+' AND '.join(clauses)+' ORDER BY entity_type,entity_id,normalized_token',args)]
+  grouped={}
+  for row in rows: grouped.setdefault((row['entity_type'],row['entity_id']),set()).add(row['normalized_token'])
+  selected=[{'entity_type':kind,'entity_id':eid,'matched_terms':sorted(set(terms)&matched)} for (kind,eid),matched in grouped.items() if (all(any(term in token for token in matched) for term in terms) if match.upper()=='AND' else any(any(term in token for token in matched) for term in terms))]
+  selected.sort(key=lambda item:(item['entity_type'],item['entity_id']))
+  total=len(selected); page=selected[offset:offset+limit]
+  return {'items':page,'total':total,'offset':offset,'limit':limit,'truncated':offset+len(page)<total,'terms':terms,'match':match.upper()}
  def record_business_coverage(self,coverage):
   with self.db:self._insert('business_coverage',coverage,'coverage_id')
   return coverage['coverage_id']
@@ -130,7 +169,8 @@ class Store:
   rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,target_commit,'%'+term+'%',limit))
   return [dict(row) for row in rows]
  def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=None,limit=20):
-  terms=[term.strip().lower() for term in terms if isinstance(term,str) and term.strip()]
+  import unicodedata
+  terms=[unicodedata.normalize('NFKC',term).strip().casefold() for term in terms if isinstance(term,str) and term.strip()]
   statuses=tuple(statuses or ('accepted',))
   if not terms or not statuses:return []
   status_marks=','.join('?'*len(statuses)); clauses=['repository_id=?','target_commit=?',f'semantic_status IN ({status_marks})']; base=[c['repository_id'],c['target_commit'],*statuses]
@@ -144,7 +184,7 @@ class Store:
      WHERE s.repository_id=? AND s.target_commit=? AND s.status IN (''' + status_marks + ''') AND s.stale=0 AND n.stale=0'''
    for row in self.db.execute(query,[c['repository_id'],c['target_commit'],*statuses]):
     for entry in json.loads(row[0]):
-     normalized=(entry.get('normalized_term') or entry.get('term') or '').strip().lower()
+     normalized=unicodedata.normalize('NFKC', (entry.get('normalized_term') or entry.get('term') or '')).strip().casefold()
      if term not in normalized or (concept_id and entry.get('concept_id') != concept_id) or (node_ids and row[1] not in node_ids): continue
      item={'normalized_term':normalized,'concept_id':entry.get('concept_id'),'node_id':row[1],'semantic_id':row[2],'semantic_status':row[3],'semantic_source':row[4]}; key=(item['node_id'],item['semantic_id'])
      if key in seen: continue
@@ -387,6 +427,24 @@ class Store:
  def snapshot_catalog(self,snapshot_id):
   row=self.db.execute('SELECT * FROM snapshot_catalog WHERE snapshot_id=?',(snapshot_id,)).fetchone()
   return self.dec(row) if row else None
+ def list_snapshot_catalog(self, repository_id, target_commit=None, status=None, limit=50, offset=0):
+  clauses=['repository_id=?']; args=[repository_id]
+  if target_commit:
+   clauses.append('target_commit=?'); args.append(target_commit)
+  if status and status != 'all':
+   clauses.append('status=?'); args.append(status)
+  total=self.db.execute('SELECT COUNT(*) FROM snapshot_catalog WHERE '+' AND '.join(clauses), args).fetchone()[0]
+  rows=[self.dec(row) for row in self.db.execute('SELECT * FROM snapshot_catalog WHERE '+' AND '.join(clauses)+' ORDER BY created_at DESC,snapshot_id DESC LIMIT ? OFFSET ?', [*args,limit,offset])]
+  active=self.active_snapshot(repository_id)
+  active_id=active.get('snapshot_id') if active else None
+  for row in rows:
+   row['active']=row['snapshot_id']==active_id
+   row['source_revision']=row.get('target_commit')
+   row['config_version']=(row.get('metadata') or {}).get('config_version')
+   metadata=row.get('metadata') or {}
+   row['quality_summary']=metadata.get('quality_summary', metadata.get('coverage', {}))
+  return {'items':rows,'total':total,'offset':offset,'limit':limit,'truncated':offset+len(rows)<total,
+          'next_page_token':str(offset+limit) if offset+len(rows)<total else None,'active_snapshot_id':active_id}
  def active_snapshot(self,repository_id):
   row=self.db.execute('SELECT * FROM active_snapshot WHERE repository_id=?',(repository_id,)).fetchone()
   return self.dec(row) if row else None
@@ -544,15 +602,22 @@ class Store:
     clauses.append(f"{column} IN ({','.join('?'*len(values))})"); args.extend(values)
   return [self.dec(row) for row in self.db.execute('SELECT * FROM edge WHERE '+' AND '.join(clauses)+' ORDER BY edge_id',args)]
  def business_directory(self,c):
-  def rows(table):return [self.dec(row) for row in self.db.execute(f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
+  def rows(table):
+   query=f'SELECT * FROM {table} WHERE repository_id=? AND target_commit=?'; args=[c['repository_id'],c['target_commit']]
+   if c.get('snapshot_id'):
+    query+=' AND (snapshot_id=? OR snapshot_id IS NULL)'; args.append(c['snapshot_id'])
+   return [self.dec(row) for row in self.db.execute(query,args)]
   return {'scopes':rows('business_scope'),'domains':rows('business_domain'),'concepts':rows('business_concept')}
  def get_business_directory(self,c):
   directory=self.business_directory(c)
   return BusinessDirectoryRecord(tuple(BusinessScopeRecord.from_record(row) for row in directory['scopes']),tuple(BusinessDomainRecord.from_record(row) for row in directory['domains']),tuple(BusinessConceptRecord.from_record(row) for row in directory['concepts']))
  def business_contexts(self,c):
-  return [self.dec(row) for row in self.db.execute('SELECT * FROM business_context WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))]
+  query='SELECT * FROM business_context WHERE repository_id=? AND target_commit=?'; args=[c['repository_id'],c['target_commit']]
+  if c.get('snapshot_id'): query+=' AND (snapshot_id=? OR snapshot_id IS NULL)'; args.append(c['snapshot_id'])
+  return [self.dec(row) for row in self.db.execute(query,args)]
  def business_contexts_filtered(self,c,scope_id=None,domain_id=None,concept_id=None):
   query='SELECT bc.* FROM business_context bc JOIN business_concept co ON co.concept_id=bc.concept_id JOIN business_domain d ON d.domain_id=co.domain_id JOIN business_scope s ON s.scope_id=d.scope_id WHERE bc.repository_id=? AND bc.target_commit=?'; args=[c['repository_id'],c['target_commit']]
+  if c.get('snapshot_id'): query+=' AND (bc.snapshot_id=? OR bc.snapshot_id IS NULL)'; args.append(c['snapshot_id'])
   for value,column in ((scope_id,'s.scope_id'),(domain_id,'d.domain_id'),(concept_id,'bc.concept_id')):
    if value: query+=f' AND {column}=?'; args.append(value)
   query+=' ORDER BY bc.context_id'
@@ -561,6 +626,7 @@ class Store:
   return self.business_contexts_filtered(c,scope_id,domain_id,concept_id)
  def business_mappings(self,c,mapping_ids=None):
   query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=?'; args=[c['repository_id'],c['target_commit']]
+  if c.get('snapshot_id'): query+=' AND (snapshot_id=? OR snapshot_id IS NULL)'; args.append(c['snapshot_id'])
   if mapping_ids:query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})";args+=mapping_ids
   mappings=[self.dec(row) for row in self.db.execute(query,args)]
   for mapping in mappings:
@@ -570,6 +636,7 @@ class Store:
  def query_business_mappings(self,c,context_id,mapping_ids=None,document_type=None,statuses=("accepted",)):
   if not statuses: raise ValueError("statuses must not be empty")
   query='SELECT * FROM biz_mapping WHERE repository_id=? AND target_commit=? AND context_id=?'; args=[c['repository_id'],c['target_commit'],context_id]
+  if c.get('snapshot_id'): query+=' AND (snapshot_id=? OR snapshot_id IS NULL)'; args.append(c['snapshot_id'])
   query += f" AND status IN ({','.join('?'*len(statuses))})"; args += list(statuses)
   if mapping_ids:
    query+=f" AND mapping_id IN ({','.join('?'*len(mapping_ids))})"; args+=mapping_ids
@@ -583,6 +650,7 @@ class Store:
   return mappings
  def query_business_mappings_by_status(self,c,context_id=None,mapping_ids=None,statuses=None,accepted_only=False):
   clauses=['repository_id=?','target_commit=?']; args=[c['repository_id'],c['target_commit']]
+  if c.get('snapshot_id'): clauses.append('(snapshot_id=? OR snapshot_id IS NULL)'); args.append(c['snapshot_id'])
   if context_id: clauses.append('context_id=?'); args.append(context_id)
   if mapping_ids: clauses.append(f"mapping_id IN ({','.join('?'*len(mapping_ids))})"); args.extend(mapping_ids)
   if accepted_only: statuses=('accepted',)
@@ -593,11 +661,15 @@ class Store:
    mapping['steps']=[self.dec(row) for row in self.db.execute('SELECT * FROM biz_mapping_step WHERE mapping_id=? ORDER BY step_order',(mapping['mapping_id'],))]
    for step in mapping['steps']: step['order']=step.pop('step_order')
   return rows
- def confirm_business_mapping(self,mapping_id,expected_version,status,actor,evidence_refs,reason):
+ def confirm_business_mapping(self,mapping_id,expected_version,status,actor,evidence_refs,reason,context=None):
   from .validators import ValidationError
   if status not in {'accepted','rejected','stale'}: raise ValidationError('invalid mapping decision status','VALIDATION_ERROR')
   if not actor or not evidence_refs: raise ValidationError('actor and evidence_refs are required','VALIDATION_ERROR')
-  row=self.db.execute('SELECT * FROM biz_mapping WHERE mapping_id=?',(mapping_id,)).fetchone()
+  query='SELECT * FROM biz_mapping WHERE mapping_id=?'; args=[mapping_id]
+  if context:
+   query+=' AND repository_id=? AND target_commit=?'; args.extend([context.get('repository_id'),context.get('target_commit')])
+   if context.get('snapshot_id'): query+=' AND (snapshot_id=? OR snapshot_id IS NULL)'; args.append(context['snapshot_id'])
+  row=self.db.execute(query,args).fetchone()
   if row is None: raise ValidationError('mapping not found','not_found')
   old=self.dec(row); current=old.get('decision_status') or old.get('status')
   allowed={'candidate':{'accepted','rejected'},'accepted':{'stale'},'rejected':set(),'stale':set()}
@@ -607,7 +679,14 @@ class Store:
      WHERE mapping_id=? AND version=?''',(status,status,actor,reason,self.enc(evidence_refs),mapping_id,expected_version))
    if cur.rowcount != 1: raise ValidationError('mapping version conflict','CAS_CONFLICT',retryable=True)
   updated=self.dec(self.db.execute('SELECT * FROM biz_mapping WHERE mapping_id=?',(mapping_id,)).fetchone())
+  with self.db:
+   self.db.execute('''INSERT OR IGNORE INTO confirmation_audit(audit_id,subject_type,subject_id,decision,expected_version,result_version,evidence_refs_json,reason,snapshot_id) VALUES (?,?,?,?,?,?,?,?,?)''',('mapping-'+mapping_id+'-'+str(updated['version']),'business_mapping',mapping_id,status,expected_version,updated['version'],self.enc(evidence_refs),reason or '',updated.get('snapshot_id') or (context or {}).get('snapshot_id') or 'legacy'))
   return {'mapping_id':mapping_id,'old_version':expected_version,'new_version':updated['version'],'status':status,'cas':True}
+ def confirmation_audit(self, subject_id=None, snapshot_id=None, subject_type='business_mapping'):
+  query='SELECT * FROM confirmation_audit WHERE subject_type=?'; args=[subject_type]
+  if subject_id: query+=' AND subject_id=?'; args.append(subject_id)
+  if snapshot_id: query+=' AND snapshot_id=?'; args.append(snapshot_id)
+  return [self.dec(row) for row in self.db.execute(query+' ORDER BY created_at,audit_id',args)]
  def business_context_exists_outside_context(self,c,context_id):
   row=self.db.execute('SELECT 1 FROM business_context WHERE repository_id=? AND context_id=? AND target_commit<>? LIMIT 1',(c['repository_id'],context_id,c['target_commit'])).fetchone()
   return row is not None

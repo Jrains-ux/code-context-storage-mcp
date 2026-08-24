@@ -1,0 +1,11 @@
+{
+  "repository_id": "spring-boot-demo-29-1",
+  "version": {
+    "snapshot_id": "real-project-file-level",
+    "source_revision": "content:generated-by-public-ingest",
+    "tool_version": "mcp-tools-v1",
+    "config_version": "index-config-v3"
+  },
+  "snapshots": [],
+  "note": "Populated only by public ingest/publish; no synthetic snapshot is presented as real-project data."
+}

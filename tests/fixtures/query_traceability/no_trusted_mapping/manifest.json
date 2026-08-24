@@ -1,0 +1,10 @@
+{
+  "repository_id": "order-service",
+  "source_revision": "commit-a1",
+  "snapshot_id": "snap-order-commit-a1",
+  "context_id": null,
+  "mapping_id": "inventory-release-candidate",
+  "mapping_status": "candidate",
+  "node_ids": ["inventory-release-candidate"],
+  "accepted_mapping": false
+}

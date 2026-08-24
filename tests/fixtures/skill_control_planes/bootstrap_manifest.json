@@ -1,0 +1,8 @@
+{
+  "manifest_id": "manifest-fixture-0001",
+  "repository_id": "order-service",
+  "analysis_target_commit": "git:fixture-0001",
+  "scope": {"paths": ["src/order", "src/inventory"], "languages": ["java"]},
+  "parser_version": "java-ast-v1",
+  "config_version": "cfg-v1"
+}

@@ -1,0 +1,12 @@
+{
+  "repository_id": "spring-boot-demo-29-1",
+  "version": {
+    "snapshot_id": "real-project-file-level",
+    "source_revision": "content:generated-by-public-ingest",
+    "tool_version": "mcp-tools-v1",
+    "config_version": "index-config-v3"
+  },
+  "golden_set_id": "unexecuted-public-entry-missing",
+  "samples": [],
+  "note": "Cannot create real-project golden samples without public mapping/path/evidence/query trace readback."
+}

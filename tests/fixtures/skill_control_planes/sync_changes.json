@@ -1,0 +1,7 @@
+{
+  "added": ["src/order/TimeoutConsumer.java"],
+  "modified": ["src/order/OrderService.java"],
+  "deleted": ["src/order/LegacyCloser.java"],
+  "renamed": [{"from": "src/order/OldCloser.java", "to": "src/order/NewCloser.java"}],
+  "changed_paths": ["src/order"]
+}

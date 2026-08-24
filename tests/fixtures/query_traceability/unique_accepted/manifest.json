@@ -1,0 +1,12 @@
+{
+  "repository_id": "order-service",
+  "source_revision": "commit-a1",
+  "snapshot_id": "snap-order-commit-a1",
+  "context_id": "unpaid-order-timeout",
+  "concept_id": "order.lifecycle.timeout_close",
+  "mapping_id": "mapping-order-timeout-close",
+  "mapping_status": "accepted",
+  "node_ids": ["order-timeout-consumer-on-message", "order-service-close-if-unpaid", "inventory-service-release-reservation"],
+  "edge_ids": ["edge-consumer-calls-close", "edge-close-calls-inventory"],
+  "evidence_ids": ["ev-timeout-consumer", "ev-close-if-unpaid", "ev-release-inventory"]
+}

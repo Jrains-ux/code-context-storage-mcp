@@ -1,0 +1,7 @@
+[
+ {"edge_id":"e-trigger-calls-behavior","from_node_id":"n-trigger","to_node_id":"n-behavior","edge_type":"calls","semantics":{"async":true,"summary":"timeout invokes close"},"evidence_refs":["ev-trigger","ev-behavior"]},
+ {"edge_id":"e-behavior-writes-data","from_node_id":"n-behavior","to_node_id":"n-data","edge_type":"writes","semantics":{"summary":"updates order"},"evidence_refs":["ev-behavior"]},
+ {"edge_id":"e-behavior-sets-state","from_node_id":"n-behavior","to_node_id":"n-state","edge_type":"transitions_to","semantics":{"summary":"closes order"},"evidence_refs":["ev-behavior"]},
+ {"edge_id":"e-behavior-calls-integration","from_node_id":"n-behavior","to_node_id":"n-integration","edge_type":"calls_external","semantics":{"external":true,"summary":"refund payment"},"evidence_refs":["ev-behavior","ev-integration"]},
+ {"edge_id":"e-trigger-publishes-external","from_node_id":"n-trigger","to_node_id":"n-integration","edge_type":"publishes","semantics":{"external":true,"summary":"publishes timeout"},"evidence_refs":["ev-trigger"]}
+]

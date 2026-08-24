@@ -14,6 +14,7 @@ def test_fastmcp_snapshot_error_preserves_domain_fields(tmp_path):
         assert error["code"] == "SNAPSHOT_NOT_PUBLISHED"
         assert error["retryable"] is False
         assert error["details"]["repository_id"] == "repo"
-        assert error["execution_context"] == {"repository_id": "repo", "source_revision": "commit-a", "snapshot_id": None}
+        assert {key: error["execution_context"][key] for key in ("repository_id", "source_revision", "snapshot_id")} == {"repository_id": "repo", "source_revision": "commit-a", "snapshot_id": None}
+        assert error["execution_context"]["schema_version"] == "mcp.v2"
     finally:
         store.close()
