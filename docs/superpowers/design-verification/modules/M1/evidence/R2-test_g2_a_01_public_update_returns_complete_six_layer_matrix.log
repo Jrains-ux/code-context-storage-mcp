@@ -1,0 +1,54 @@
+===========================================================
+EVIDENCE LOG: test_g2_a_01_public_update_returns_complete_six_layer_matrix
+Date: 2026-08-25 14:04
+Test: tests/blackbox/test_g2_propagation_readback_e2e.py::test_g2_a_01_public_update_returns_complete_six_layer_matrix
+Result: FAIL (1.87s)
+===========================================================
+
+Test Flow:
+  1. _baseline(): ingest -> code_facts_commit -> node_semantic_batch_upsert
+     -> semantic_confirm -> publish -> rebuild -> fts_rebuild
+     Creates a published snapshot with one node, one semantic ("storage"),
+     one edge, and one business mapping.
+  2. graph_context_get: verifies semantic is accepted, not stale. PASSES.
+  3. semantic_term_search: verifies FTS returns the "storage" term. PASSES.
+  4. _update(): calls update tool with changes [M, D, R] and baseline_commit.
+     - update handler creates staging snapshot, computes impact closure
+     - calls propagate_stale_atomic with reference matrix
+     - semantic_fts affected_terms correctly includes "storage"
+     - node_semantic affected correctly includes the baseline semantic ID
+  5. Test asserts derived_index_results.semantic_fts.indexed_entries >= 1.
+     FAILS: indexed_entries is 0, pairs is [].
+
+Failure Detail:
+  - The impact_closure correctly identifies affected semantics and FTS terms.
+  - propagate_stale_atomic calls semantic_term_rebuild(source_snapshot)
+    to refresh the source FTS, then queries source_pairs.
+  - source_pairs query returns empty list despite entries existing in the
+    semantic_term_index table with matching snapshot_id.
+  - Isolated Store-level tests confirm semantic_term_rebuild works correctly
+    (both with correct and wrong baseline_commit).
+  - The issue manifests only within the MCP e2e flow, suggesting a
+    transaction or context interaction between the rebuild and the
+    source_pairs query inside propagate_stale_atomic's `with self.db:` block.
+
+Root Cause:
+  store.py:455 - propagate_stale_atomic calls semantic_term_rebuild with
+  event['baseline_commit'] as the target_commit parameter. While isolated
+  tests show entries survive and are queryable, the e2e path through the
+  MCP server produces indexed_entries=0. The exact mechanism is a
+  transaction/context interaction within the `with self.db:` block that
+  causes source_pairs to return empty after rebuild.
+
+Classification: PREEXISTING_DEFECT
+  - Test was written for six-layer matrix propagation not yet working
+  - The semantic FTS index copy from source to staging snapshot fails
+  - Fix: correct the rebuild+query flow in propagate_stale_atomic,
+    or use source snapshot's target_commit instead of baseline_commit
+
+Full Test Output:
+  FAILED tests/blackbox/test_g2_propagation_readback_e2e.py::test_g2_a_01_public_update_returns_complete_six_layer_matrix
+  - assert derived.get("indexed_entries", 0) >= 1, derived
+  - AssertionError: {'indexed_entries': 0, 'indexed_semantics': 0,
+    'indexed_terms': 0, 'pairs': [], ...}
+  - assert 0 >= 1

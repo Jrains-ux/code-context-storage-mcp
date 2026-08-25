@@ -1,0 +1,23 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_m1_integration_payload_security.py::test_integration_payload_rejects_plaintext_credential_values FAILED [100%]
+
+================================== FAILURES ===================================
+________ test_integration_payload_rejects_plaintext_credential_values _________
+
+    def test_integration_payload_rejects_plaintext_credential_values():
+        for key, value in PLAINTEXT_CREDENTIALS.items():
+>           with pytest.raises(ValidationError) as exc:
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           Failed: DID NOT RAISE <class 'code_context_storage_mcp.validators.ValidationError'>
+
+tests\test_m1_integration_payload_security.py:33: Failed
+=========================== short test summary info ===========================
+FAILED tests/test_m1_integration_payload_security.py::test_integration_payload_rejects_plaintext_credential_values
+============================== 1 failed in 0.09s ==============================

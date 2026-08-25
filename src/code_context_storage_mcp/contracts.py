@@ -79,6 +79,7 @@ DOMAIN_ERROR_CODES = {
     "GOLDEN_SET_NOT_FOUND": False,
     "EVALUATION_RUN_NOT_FOUND": False,
     "FORBIDDEN": False,
+    "CREDENTIAL_PLAINTEXT_FORBIDDEN": False,
 }
 CODE_FACT_TOOLS = [
     "code_facts_validate", "code_facts_commit", "edge_validate", "edge_batch_upsert",

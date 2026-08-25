@@ -52,5 +52,5 @@ def test_stale_event_response_has_consistency_fields(tmp_path):
         events = client.call("stale_event", {"context": {"repository_id": "stale-repo", "target_commit": "new"}, "operation_id": "stale-fields-op"})
         assert events.get("events"), events
         event = events["events"][0]
-        for field in ("old_snapshot_id", "new_snapshot_id", "changed_paths", "dependency_type", "replacement_refs", "resolved_at", "dismissed", "status"):
+        for field in ("source_snapshot_id", "target_snapshot_id", "changed_paths", "dependency_type", "replacement_refs", "resolved_at", "dismissed", "status"):
             assert field in event, (field, event)

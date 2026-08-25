@@ -1,0 +1,47 @@
+===========================================================
+EVIDENCE LOG: test_stale_event_response_has_consistency_fields
+Date: 2026-08-25 14:04
+Test: tests/blackbox/test_public_consistency_observability_e2e.py::test_stale_event_response_has_consistency_fields
+Result: FAIL (1.44s)
+===========================================================
+
+Test Flow:
+  1. Creates a stale event via update tool with status "D" (deleted)
+     on path "src/Removed.java" for repository "stale-repo".
+  2. Reads back the event via stale_event tool.
+  3. Asserts that each of these fields exists in the returned event:
+     old_snapshot_id, new_snapshot_id, changed_paths, dependency_type,
+     replacement_refs, resolved_at, dismissed, status.
+
+Failure Detail:
+  - First failing field: "old_snapshot_id"
+  - Actual event keys: affected_objects, baseline_commit, change_kind,
+    changed_paths, dependency_type, event_id, operation_id,
+    repository_id, replacement_refs, source_snapshot_id,
+    status, target_commit, target_snapshot_id, timestamp
+  - The implementation uses source_snapshot_id / target_snapshot_id
+    (migration 012 schema), not old_snapshot_id / new_snapshot_id.
+  - resolved_at and dismissed fields do not exist in the stale_event
+    schema at all.
+
+Root Cause:
+  store.py stale_event_projection / create_stale_event:
+  - Migration 012 defines stale_event with columns source_snapshot_id
+    and target_snapshot_id, not old_snapshot_id and new_snapshot_id.
+  - No resolved_at or dismissed columns exist in the schema.
+  - The test expects field names that were never implemented.
+
+Classification: PREEXISTING_DEFECT
+  - Test was written for consistency observability fields not yet
+    added to the stale_event schema or projection.
+  - Fix: either rename source/target_snapshot_id to old/new_snapshot_id
+    in the projection, or add the missing fields to migration and
+    projection.
+
+Full Test Output:
+  FAILED tests/blackbox/test_public_consistency_observability_e2e.py::test_stale_event_response_has_consistency_fields
+  - assert field in event, (field, event)
+  - AssertionError: ('old_snapshot_id', {'affected_objects': [],
+    'baseline_commit': 'old', 'change_kind': 'deleted',
+    'changed_paths': ['src/Removed.java'], ...})
+  - assert 'old_snapshot_id' in {...}

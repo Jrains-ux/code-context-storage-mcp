@@ -42,7 +42,11 @@ class QueryService:
         term_plan["intent"] = self.semantic.intent(normalized)
         options = arguments.get("options") or {}
         provider_available = options.get("semantic_provider") not in {"unavailable", "timeout", "failure"}
-        refined = self.semantic.refine(term_plan, provider_available=provider_available)
+        try:
+            refined = self.semantic.refine(term_plan, provider_available=provider_available)
+        except Exception:
+            refined = {**term_plan, "round": 2, "expanded_terms": [], "provider": "unavailable",
+                       "degraded": True, "degradation_reasons": ["SEMANTIC_EXPANSION_INCOMPLETE"]}
         self.trace.event(trace_id, tool_name="intent", operation_id=arguments["operation_id"], request={"query": arguments["query"]}, output=term_plan)
         self.trace.event(trace_id, tool_name="term_refinement", operation_id=arguments["operation_id"], request={"terms": terms}, output=refined, degraded=refined["degraded"])
         terms = refined.get("expanded_terms") or terms

@@ -1,0 +1,41 @@
+===========================================================
+EVIDENCE LOG: test_snapshot_stale_code_raises_on_stale_dependency_read
+Date: 2026-08-25 13:54
+Test: tests/test_m1_domain_errors.py::test_snapshot_stale_code_raises_on_stale_dependency_read
+Result: FAIL (0.42s)
+===========================================================
+
+Test Flow:
+  1. Publishes a snapshot via ingest -> code_facts_commit -> node_semantic_batch_upsert
+     -> semantic_confirm -> publish -> rebuild -> fts_rebuild
+  2. Creates a staging snapshot via update with path "service-a.py" (modified)
+  3. Verifies that querying the staging snapshot raises SNAPSHOT_STALE
+
+Failure Detail:
+  - Expected: SnapshotStaleError with code "SNAPSHOT_STALE"
+  - Actual:   SnapshotNotPublishedError with code "SNAPSHOT_NOT_PUBLISHED"
+
+  File: tests/test_m1_domain_errors.py, line 52
+    assert err.value.code == "SNAPSHOT_STALE"
+    AssertionError: assert 'SNAPSHOT_NOT_PUBLISHED' == 'SNAPSHOT_STALE'
+
+Root Cause:
+  Store.resolve_published_snapshot() (store.py:646-664) raises
+  SnapshotNotPublishedError for ALL non-published snapshots,
+  including superseded ones. No code path distinguishes superseded
+  from other non-published states (staging, pending, etc.).
+
+  Test expects that a snapshot in "superseded" status would trigger
+  a SNAPSHOT_STALE error. Instead, the store first hits the
+  "snapshot not in published state" check and raises SNAPSHOT_NOT_PUBLISHED.
+
+Classification: PREEXISTING_DEFECT
+  - Test was written for behavior not yet implemented
+  - No code distinguishes superseded from other non-published states
+  - Fix: differentiate superseded status in resolve_published_snapshot()
+    or add a dedicated stale-check path before publish-state check
+
+Full Test Output:
+  FAILED tests/test_m1_domain_errors.py::test_snapshot_stale_code_raises_on_stale_dependency_read
+  - assert err.value.code == "SNAPSHOT_STALE"
+  - AssertionError: assert 'SNAPSHOT_NOT_PUBLISHED' == 'SNAPSHOT_STALE'

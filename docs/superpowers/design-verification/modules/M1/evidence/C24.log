@@ -1,0 +1,34 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_m1_domain_errors.py::test_traversal_budget_exceeded_code_is_structured FAILED [100%]
+
+================================== FAILURES ===================================
+______________ test_traversal_budget_exceeded_code_is_structured ______________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-597/test_traversal_budget_exceeded0')
+
+    def test_traversal_budget_exceeded_code_is_structured(tmp_path):
+        store = Store(str(tmp_path / "db"))
+        try:
+            _catalog_snapshot(store, "snapshot-pub", "published")
+            router = ToolRouter(store)
+            base = {"repository_id": "repo", "target_commit": "commit-a", "snapshot_id": "snapshot-pub"}
+            for policy in ({"max_nodes": 0}, {"max_edges": 0}):
+                with pytest.raises(ValidationError) as exc:
+                    router.dispatch("traverse_graph", {**base, "start_node_ids": ["node-a"], "traversal_policy": dict(policy)})
+>               assert exc.value.code == "TRAVERSAL_BUDGET_EXCEEDED"
+E               AssertionError: assert 'invalid_traversal_policy' == 'TRAVERSAL_BUDGET_EXCEEDED'
+E                 
+E                 - TRAVERSAL_BUDGET_EXCEEDED
+E                 + invalid_traversal_policy
+
+tests\test_m1_domain_errors.py:82: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_m1_domain_errors.py::test_traversal_budget_exceeded_code_is_structured
+============================== 1 failed in 0.42s ==============================

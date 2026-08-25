@@ -1,0 +1,49 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_m1_domain_errors.py::test_semantic_expansion_incomplete_surfaces_as_degradation_reason FAILED [100%]
+
+================================== FAILURES ===================================
+______ test_semantic_expansion_incomplete_surfaces_as_degradation_reason ______
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-599/test_semantic_expansion_incomp0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001387F3F9350>
+
+    def test_semantic_expansion_incomplete_surfaces_as_degradation_reason(tmp_path, monkeypatch):
+        store = Store(str(tmp_path / "db"))
+        try:
+            _catalog_snapshot(store, "snapshot-pub", "published")
+            service = QueryService(store, QueryTraceService())
+    
+            def broken_refine(plan, *, provider_available=True):
+                raise RuntimeError("semantic provider exploded during second round")
+    
+            monkeypatch.setattr(service.semantic, "refine", broken_refine)
+>           result = service.query({
+                "operation_id": "op-expansion", "repository_id": "repo",
+                "snapshot_id": "snapshot-pub", "source_revision": "commit-a",
+                "query": "自动关单", "options": {},
+            })
+
+tests\test_m1_domain_errors.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src\code_context_storage_mcp\services\query_service.py:45: in query
+    refined = self.semantic.refine(term_plan, provider_available=provider_available)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+plan = {'aliases': ['自动关单'], 'intent': 'business_flow', 'normalized_query': '自动关单', 'normalized_terms': ['自', '动', '关', '单'], ...}
+
+    def broken_refine(plan, *, provider_available=True):
+>       raise RuntimeError("semantic provider exploded during second round")
+E       RuntimeError: semantic provider exploded during second round
+
+tests\test_m1_domain_errors.py:115: RuntimeError
+=========================== short test summary info ===========================
+FAILED tests/test_m1_domain_errors.py::test_semantic_expansion_incomplete_surfaces_as_degradation_reason
+============================== 1 failed in 0.42s ==============================

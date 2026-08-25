@@ -1,0 +1,24 @@
+﻿P1: test_g2_a_01_public_update_returns_complete_six_layer_matrix
+Status: FIXED
+Date: 2026-08-25
+
+Root Cause:
+  sync.py:153,157 used propagation_results[-1] (last propagation result) to populate
+  result["reference_matrix"] and result["derived_index_results"]. When update() processes
+  multiple file changes, each triggers propagate_stale_atomic(). The FIRST call marks
+  affected nodes/edges stale (stale=1), so subsequent calls' semantic_term_rebuild()
+  finds no matching node_semantic rows (WHERE n.stale=0 filter). The LAST propagation
+  always returns source_pairs=0 → indexed_entries=0.
+
+Fix:
+  Changed propagation_results[-1] to propagation_results[0] in handlers/sync.py lines
+  153 and 157. The first propagation result is the one that successfully copies the
+  source semantic index forward before objects are marked stale.
+
+Secondary fix:
+  store.py:sync_operation_for_context() accessed c['target_commit'] without checking
+  if 'target_commit' exists in context. stale_event_read calls it without target_commit
+  in the context. Changed to: if 'target_commit' in c and operation['target_commit'] !=
+  c['target_commit']: return None
+
+Regression: 411 passed, 15 skipped, 0 failed (full test suite)

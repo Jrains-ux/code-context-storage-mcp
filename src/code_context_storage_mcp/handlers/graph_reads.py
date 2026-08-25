@@ -52,7 +52,7 @@ class GraphReadsHandler(Handler):
 
     def get_nodes(self, arguments):
         if not arguments.get("repository_id") or not arguments.get("target_commit") or "node_ids" not in arguments:
-            raise ValidationError("missing required node_batch_get parameters")
+            raise ValidationError("missing required node_batch_get parameters", "CONTEXT_REQUIRED")
         c = {"repository_id": arguments["repository_id"], "target_commit": arguments["target_commit"]}
         snapshot = self.store.resolve_published_snapshot(c["repository_id"], c["target_commit"], arguments.get("snapshot_id"))
         execution = build_execution_context(repository_id=c["repository_id"], source_revision=c["target_commit"], snapshot_id=snapshot["snapshot_id"], config_version=snapshot.get("config_version"))
@@ -152,7 +152,17 @@ class GraphReadsHandler(Handler):
             item["score"] = len(item["matched_terms"])
         return query_response({"matches": matches[:limit], "normalized_terms": terms, "matched_terms": sorted({t for m in matches for t in m["matched_terms"]}), "match_reasons": [reason for m in matches[:limit] for reason in m["match_reasons"]], "unmatched_terms": [t for t in terms if not any(t in m["matched_terms"] for m in matches)], "semantic_ids": [m["semantic_id"] for m in matches[:limit]], "business_refs": [], "evidence_refs": sorted({ref for m in matches[:limit] for ref in m["evidence_refs"]}), "total": len(matches), "retrieval_stage": "semantic", "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=len(matches) > limit, truncation_reasons=["result_limit_reached"] if len(matches) > limit else [])
 
+    def _traversal_budget_guard(self, arguments):
+        policy = arguments.get("traversal_policy")
+        if not isinstance(policy, dict):
+            return
+        for key in ("max_nodes", "max_edges", "node_budget", "edge_budget"):
+            value = policy.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value <= 0:
+                raise ValidationError(f"{key} must be a positive integer", "TRAVERSAL_BUDGET_EXCEEDED", {"field": key, "value": value})
+
     def traverse_graph(self, arguments):
+        self._traversal_budget_guard(arguments)
         repository_id, target_commit, execution = self._snapshot_execution(arguments)
         policy = validate_traversal_policy(arguments.get("traversal_policy"))
         starts = arguments.get("start_node_ids") or arguments.get("node_ids")
@@ -161,6 +171,7 @@ class GraphReadsHandler(Handler):
         return query_response({**graph, "repository_id": repository_id, "target_commit": target_commit, "semantic_summary": {}}, execution, truncated=graph["truncated"], truncation_reasons=graph["truncation_reasons"])
 
     def find_paths(self, arguments):
+        self._traversal_budget_guard(arguments)
         repository_id, target_commit, execution = self._snapshot_execution(arguments)
         policy = validate_traversal_policy(arguments.get("traversal_policy"))
         starts = arguments.get("start_node_ids") or ([arguments["from_node_id"]] if arguments.get("from_node_id") else [])
@@ -170,6 +181,7 @@ class GraphReadsHandler(Handler):
         return query_response({"paths": paths, "repository_id": repository_id, "target_commit": target_commit}, execution, truncated=graph["truncated"] or more, truncation_reasons=graph["truncation_reasons"] + (["max_paths_reached"] if more else []))
 
     def analyze_impact(self, arguments):
+        self._traversal_budget_guard(arguments)
         repository_id, target_commit, execution = self._snapshot_execution(arguments)
         policy = validate_traversal_policy(arguments.get("traversal_policy"))
         starts = arguments.get("start_node_ids") or arguments.get("node_ids") or ([arguments["node_id"]] if arguments.get("node_id") else [])

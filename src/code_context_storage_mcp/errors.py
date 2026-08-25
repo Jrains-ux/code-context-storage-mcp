@@ -14,6 +14,13 @@ class SnapshotNotPublishedError(DomainError):
         })
 
 
+class SnapshotStaleError(DomainError):
+    def __init__(self, repository_id, target_commit, snapshot_id=None):
+        super().__init__("snapshot has been superseded by a newer published snapshot", "SNAPSHOT_STALE", {
+            "repository_id": repository_id, "requested_revision": target_commit, "snapshot_id": snapshot_id,
+        })
+
+
 class VersionMismatchError(DomainError):
     def __init__(self, repository_id, target_commit, snapshot_id=None, actual_revision=None):
         super().__init__("requested version does not match snapshot", "VERSION_MISMATCH", {

@@ -1,0 +1,30 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_m1_domain_errors.py::test_context_required_raised_for_missing_read_context FAILED [100%]
+
+================================== FAILURES ===================================
+____________ test_context_required_raised_for_missing_read_context ____________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-596/test_context_required_raised_f0')
+
+    def test_context_required_raised_for_missing_read_context(tmp_path):
+        store = Store(str(tmp_path / "db"))
+        try:
+            with pytest.raises(ValidationError) as exc:
+                ToolRouter(store).dispatch("node_batch_get", {"node_ids": []})
+>           assert exc.value.code == "CONTEXT_REQUIRED"
+E           AssertionError: assert 'validation_error' == 'CONTEXT_REQUIRED'
+E             
+E             - CONTEXT_REQUIRED
+E             + validation_error
+
+tests\test_m1_domain_errors.py:68: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_m1_domain_errors.py::test_context_required_raised_for_missing_read_context
+============================== 1 failed in 0.41s ==============================

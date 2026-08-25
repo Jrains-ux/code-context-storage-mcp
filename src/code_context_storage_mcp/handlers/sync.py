@@ -150,11 +150,11 @@ class SyncHandler(Handler):
             result = self._operation_result(payload, "accepted")
             if propagation_results:
                 result.update({
-                    "reference_matrix": propagation_results[-1]["reference_matrix"],
+                    "reference_matrix": propagation_results[0]["reference_matrix"],
                     "target_staging_snapshot_id": propagation_snapshot.get("snapshot_id"),
                     "active_snapshot_unchanged": True,
                     "old_evidence_trace_only": True,
-                    "derived_index_results": propagation_results[-1]["derived_index_results"],
+                    "derived_index_results": propagation_results[0]["derived_index_results"],
                 })
             if key:
                 self.idempotency.complete("update", value["repository_id"], value["target_commit"], key, owner_id, result)

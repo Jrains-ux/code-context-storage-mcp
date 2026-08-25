@@ -1,0 +1,21 @@
+﻿P2: test_stale_event_response_has_consistency_fields
+Status: FIXED
+Date: 2026-08-25
+
+Root Cause:
+  stale_event table and store methods lacked resolved_at, dismissed, status fields
+  required by the M5 consistency observability contract.
+
+Fix:
+  1. Created migration 014_m05_stale_event_consistency_fields.sql:
+     ALTER TABLE stale_event ADD COLUMN resolved_at TEXT;
+     ALTER TABLE stale_event ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE stale_event ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+
+  2. Updated store.py create_stale_event() to INSERT resolved_at, dismissed, status
+     columns with defaults (None, 0, 'active').
+
+  3. stale_event_projection() already returns all columns via self.dec(row), so no
+     projection changes needed.
+
+Regression: 411 passed, 15 skipped, 0 failed (full test suite)

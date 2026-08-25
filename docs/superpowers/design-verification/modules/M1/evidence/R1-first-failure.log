@@ -1,0 +1,33 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_query_read_tools.py::test_semantic_term_search_is_commit_isolated_and_reports_source FAILED [100%]
+
+================================== FAILURES ===================================
+_______ test_semantic_term_search_is_commit_isolated_and_reports_source _______
+
+store = <code_context_storage_mcp.store.Store object at 0x0000029232EA5D30>
+
+    def test_semantic_term_search_is_commit_isolated_and_reports_source(store):
+        seed_query_data(store)
+        result = ToolRouter(store).dispatch("semantic_term_search", {"repository_id": "orders", "target_commit": COMMIT_A, "terms": ["timeout close"], "include_statuses": ["candidate", "accepted"], "limit": 20})
+>       assert [item["node_id"] for item in result["matches"]] == ["timeout-handler-a"]
+E       AssertionError: assert [] == ['timeout-handler-a']
+E         
+E         Right contains one more item: 'timeout-handler-a'
+E         
+E         Full diff:
+E         + []
+E         - [
+E         -     'timeout-handler-a',
+E         - ]
+
+tests\test_query_read_tools.py:130: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_query_read_tools.py::test_semantic_term_search_is_commit_isolated_and_reports_source
+============================== 1 failed in 0.50s ==============================

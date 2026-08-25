@@ -133,7 +133,7 @@ class Store:
   if not terms:return {'items':[],'total':0,'truncated':False,'terms':[]}
   clauses=['repository_id=?','target_commit=?']; args=[c['repository_id'],c['target_commit']]
   if statuses is None: clauses.append('status=?'); args.append('accepted')
-  if c.get('snapshot_id'): clauses.append('snapshot_id=?'); args.append(c['snapshot_id'])
+  if c.get('snapshot_id'): clauses.append('(snapshot_id=? OR snapshot_id IS NULL)'); args.append(c['snapshot_id'])
   if entity_types: clauses.append('entity_type IN ('+','.join('?'*len(entity_types))+')'); args.extend(entity_types)
   if statuses: clauses.append('status IN ('+','.join('?'*len(statuses))+')'); args.extend(statuses)
   rows=[self.dec(row) for row in self.db.execute('SELECT * FROM business_fts WHERE '+' AND '.join(clauses)+' ORDER BY entity_type,entity_id,normalized_token',args)]
@@ -156,12 +156,12 @@ class Store:
   if not statuses: raise ValueError('include_statuses must not be empty')
   placeholders=','.join('?'*len(statuses))
   with self.db:
-   scope='repository_id=? AND target_commit=? AND snapshot_id IS ?'; scope_args=(repository_id,target_commit,snapshot_id)
+   scope='repository_id=? AND target_commit=? AND (snapshot_id IS ? OR snapshot_id IS NULL)'; scope_args=(repository_id,target_commit,snapshot_id)
    before=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE '+scope,scope_args).fetchone()[0]
    self.db.execute('DELETE FROM semantic_term_index WHERE '+scope,scope_args)
    rows=self.db.execute(f'''SELECT s.business_terms_json,s.node_id,s.semantic_id,s.status,s.semantic_source
      FROM node_semantic s JOIN node n ON n.node_id=s.node_id
-     WHERE s.repository_id=? AND s.target_commit=? AND s.snapshot_id IS ? AND n.snapshot_id IS ? AND s.status IN ({placeholders}) AND s.stale=0 AND n.stale=0''',(repository_id,target_commit,snapshot_id,snapshot_id,*statuses))
+     WHERE s.repository_id=? AND s.target_commit=? AND (s.snapshot_id IS ? OR s.snapshot_id IS NULL) AND (n.snapshot_id IS ? OR n.snapshot_id IS NULL) AND s.status IN ({placeholders}) AND s.stale=0 AND n.stale=0''',(repository_id,target_commit,snapshot_id,snapshot_id,*statuses))
    entries=[]
    for row in rows:
     for term in json.loads(row[0]):
@@ -176,7 +176,7 @@ class Store:
   if snapshot_id is None:
    active=self.active_snapshot(repository_id)
    snapshot_id=active.get('snapshot_id') if active else None
-  rows=self.db.execute("SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source,snapshot_id FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND snapshot_id IS ? AND semantic_status='accepted' AND normalized_term LIKE ? ORDER BY rowid LIMIT ?",(repository_id,target_commit,snapshot_id,'%'+term+'%',limit))
+  rows=self.db.execute("SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source,snapshot_id FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND (snapshot_id IS ? OR snapshot_id IS NULL) AND semantic_status='accepted' AND normalized_term LIKE ? ORDER BY rowid LIMIT ?",(repository_id,target_commit,snapshot_id,'%'+term+'%',limit))
   return [dict(row) for row in rows]
  def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=None,limit=20):
   import unicodedata
@@ -191,7 +191,7 @@ class Store:
   for term in terms:
    query='''SELECT s.business_terms_json,s.node_id,s.semantic_id,s.status,s.semantic_source
      FROM node_semantic s JOIN node n ON n.node_id=s.node_id
-     WHERE s.repository_id=? AND s.target_commit=? AND s.snapshot_id IS ? AND n.snapshot_id IS ? AND s.status IN (''' + status_marks + ''') AND s.stale=0 AND n.stale=0'''
+     WHERE s.repository_id=? AND s.target_commit=? AND (s.snapshot_id IS ? OR s.snapshot_id IS NULL) AND (n.snapshot_id IS ? OR n.snapshot_id IS NULL) AND s.status IN (''' + status_marks + ''') AND s.stale=0 AND n.stale=0'''
    for row in self.db.execute(query,[c['repository_id'],c['target_commit'],c.get('snapshot_id'),c.get('snapshot_id'),*statuses]):
     for entry in json.loads(row[0]):
      normalized=unicodedata.normalize('NFKC', (entry.get('normalized_term') or entry.get('term') or '')).strip().casefold()
@@ -237,7 +237,8 @@ class Store:
   return [self.dec(row) for row in self.db.execute('SELECT * FROM sync_changed_file WHERE operation_id=? ORDER BY rowid',(operation_id,))]
  def sync_operation_for_context(self,operation_id,c):
   operation=self.sync_operation(operation_id)
-  if not operation or operation['repository_id'] != c['repository_id'] or operation['target_commit'] != c['target_commit']: return None
+  if not operation or operation['repository_id'] != c['repository_id']: return None
+  if 'target_commit' in c and operation['target_commit'] != c['target_commit']: return None
   return operation
  def sync_stale_mappings(self,c):
   return [row[0] for row in self.db.execute("SELECT mapping_id FROM biz_mapping WHERE repository_id=? AND target_commit=? AND status='stale'",(c['repository_id'],c['target_commit']))]
@@ -411,10 +412,13 @@ class Store:
   canonical={k:immutable.get(k) for k in ('event_id','operation_id','repository_id','baseline_commit','target_commit','source_snapshot_id','target_snapshot_id','object_type','object_id','change_kind','file_path','previous_file_path','reason','dependency_type','changed_paths','affected_objects','replacement_refs','event_version')}
   canonical_json=json.dumps(canonical,ensure_ascii=False,sort_keys=True,separators=(',',':'))
   immutable['fingerprint']=hashlib.sha256(canonical_json.encode()).hexdigest()
+  immutable.setdefault('resolved_at', None)
+  immutable.setdefault('dismissed', 0)
+  immutable.setdefault('status', 'active')
   with self.db:
-   self.db.execute('''INSERT INTO stale_event(event_id,operation_id,repository_id,baseline_commit,target_commit,change_kind,file_path,previous_file_path,reason,affected_objects_json,source_snapshot_id,target_snapshot_id,dependency_type,changed_paths_json,replacement_refs_json,event_version,fingerprint,object_type,object_id)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING''',
-    (immutable['event_id'],immutable['operation_id'],immutable['repository_id'],immutable['baseline_commit'],immutable['target_commit'],immutable['change_kind'],immutable['file_path'],immutable.get('previous_file_path'),immutable['reason'],self.enc(immutable['affected_objects']),immutable.get('source_snapshot_id'),immutable.get('target_snapshot_id'),immutable['dependency_type'],self.enc(immutable['changed_paths']),self.enc(immutable['replacement_refs']),immutable['event_version'],immutable['fingerprint'],immutable.get('object_type'),immutable.get('object_id')))
+   self.db.execute('''INSERT INTO stale_event(event_id,operation_id,repository_id,baseline_commit,target_commit,change_kind,file_path,previous_file_path,reason,affected_objects_json,source_snapshot_id,target_snapshot_id,dependency_type,changed_paths_json,replacement_refs_json,event_version,fingerprint,object_type,object_id,resolved_at,dismissed,status)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING''',
+    (immutable['event_id'],immutable['operation_id'],immutable['repository_id'],immutable['baseline_commit'],immutable['target_commit'],immutable['change_kind'],immutable['file_path'],immutable.get('previous_file_path'),immutable['reason'],self.enc(immutable['affected_objects']),immutable.get('source_snapshot_id'),immutable.get('target_snapshot_id'),immutable['dependency_type'],self.enc(immutable['changed_paths']),self.enc(immutable['replacement_refs']),immutable['event_version'],immutable['fingerprint'],immutable.get('object_type'),immutable.get('object_id'),immutable['resolved_at'],immutable['dismissed'],immutable['status']))
   return self.stale_event_projection(immutable['event_id'])
 
  def stale_event_projection(self,event_id):
@@ -558,6 +562,7 @@ class Store:
   errors=[]
   if not run or any(manifest.get(k)!=run.get(k) for k in ('repository_id','target_commit','config_version')): errors.append({'code':'VERSION_MISMATCH'})
   if manifest['status'] != 'completed': errors.append({'code':'MANIFEST_INCOMPLETE'})
+  if manifest['status'] == 'completed' and not items: errors.append({'code':'ARTIFACT_INCOMPLETE'})
   for item in items:
    if item['status'] in {'pending','unresolved'} or item['status']=='failed' and not item.get('error'):
     errors.append({'code':'ARTIFACT_INCOMPLETE','artifact_id':item['artifact_id'],'object_id':item['object_id']})
@@ -644,7 +649,7 @@ class Store:
  def restore_snapshot(self,repository_id,snapshot_id,expected_active_snapshot_id=None):
   return self.publish_snapshot(snapshot_id,repository_id,expected_active_snapshot_id)
  def resolve_published_snapshot(self, repository_id, target_commit=None, snapshot_id=None):
-  from .errors import SnapshotNotPublishedError, VersionMismatchError
+  from .errors import SnapshotNotPublishedError, SnapshotStaleError, VersionMismatchError
   selected_id = snapshot_id or ((self.active_snapshot(repository_id) or {}).get('snapshot_id'))
   snapshot = self.snapshot_catalog(selected_id) if selected_id else None
   if snapshot is None:
@@ -657,6 +662,8 @@ class Store:
     snapshot = {'snapshot_id': f'legacy-{repository_id}-{target_commit}', 'repository_id': repository_id, 'target_commit': target_commit, 'status': 'published', 'config_version': None}
    else:
     raise SnapshotNotPublishedError(repository_id, target_commit, selected_id)
+  if snapshot.get('status') == 'superseded':
+   raise SnapshotStaleError(repository_id, target_commit, snapshot.get('snapshot_id'))
   if snapshot.get('status') != 'published':
    raise SnapshotNotPublishedError(repository_id, target_commit, snapshot.get('snapshot_id'))
   if snapshot.get('repository_id') != repository_id or (target_commit and snapshot.get('target_commit') != target_commit):

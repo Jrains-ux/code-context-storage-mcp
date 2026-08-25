@@ -1,0 +1,34 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_m1_domain_errors.py::test_snapshot_stale_code_raises_on_stale_dependency_read FAILED [100%]
+
+================================== FAILURES ===================================
+__________ test_snapshot_stale_code_raises_on_stale_dependency_read ___________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-595/test_snapshot_stale_code_raise0')
+
+    def test_snapshot_stale_code_raises_on_stale_dependency_read(tmp_path):
+        store = Store(str(tmp_path / "db"))
+        try:
+            _catalog_snapshot(store, "snapshot-old", "superseded")
+            with pytest.raises(ValidationError) as exc:
+                ToolRouter(store).dispatch("node_batch_get", {
+                    "repository_id": "repo", "target_commit": "commit-a",
+                    "snapshot_id": "snapshot-old", "node_ids": [],
+                })
+>           assert exc.value.code == "SNAPSHOT_STALE"
+E           AssertionError: assert 'SNAPSHOT_NOT_PUBLISHED' == 'SNAPSHOT_STALE'
+E             
+E             - SNAPSHOT_STALE
+E             + SNAPSHOT_NOT_PUBLISHED
+
+tests\test_m1_domain_errors.py:52: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_m1_domain_errors.py::test_snapshot_stale_code_raises_on_stale_dependency_read
+============================== 1 failed in 0.45s ==============================

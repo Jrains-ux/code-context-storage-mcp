@@ -1,0 +1,23 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.5.0 -- D:\code\minconda\python.exe
+cachedir: .pytest_cache
+rootdir: E:\AiDoc\project\code-context-storage-mcp
+configfile: pyproject.toml
+plugins: anyio-4.10.0, langsmith-0.7.29
+collecting ... collected 1 item
+
+tests/test_m1_phase0_contracts.py::test_validate_node_rejects_invalid_kind_missing_payload_and_unsigned_method FAILED [100%]
+
+================================== FAILURES ===================================
+_ test_validate_node_rejects_invalid_kind_missing_payload_and_unsigned_method _
+
+    def test_validate_node_rejects_invalid_kind_missing_payload_and_unsigned_method():
+        with pytest.raises(ValidationError) as exc:
+>           validate_node(_node("Behavior", MINIMAL_PAYLOADS["Behavior"], kind="Widget"), CONTEXT)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: _node() got multiple values for argument 'kind'
+
+tests\test_m1_phase0_contracts.py:82: TypeError
+=========================== short test summary info ===========================
+FAILED tests/test_m1_phase0_contracts.py::test_validate_node_rejects_invalid_kind_missing_payload_and_unsigned_method
+============================== 1 failed in 0.11s ==============================

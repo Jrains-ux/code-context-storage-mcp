@@ -1,5 +1,20 @@
-import hashlib, json
+import hashlib, json, re
 from .contracts import NODE_KINDS, PAYLOAD_REQUIRED, EDGE_MATRIX, BUSINESS_DOCUMENT_TYPES, BUSINESS_CANDIDATE_STATUS, BUSINESS_AI_SOURCE
+
+SENSITIVE_PAYLOAD_KEY = re.compile(r"(?:^|[_-])(?:key|secret|token|credential|password)(?:$|[_-])", re.IGNORECASE)
+CONFIG_REFERENCE = re.compile(r"\A[A-Za-z0-9_.:/\-#]+#[A-Za-z0-9_.:/\-#]+\Z")
+
+def _validate_integration_payload(payload):
+    for key, value in payload.items():
+        if value is None or "." in key:
+            continue
+        if SENSITIVE_PAYLOAD_KEY.search(key) or key.endswith("_config_ref"):
+            if not isinstance(value, str) or not CONFIG_REFERENCE.match(value):
+                raise ValidationError(
+                    f"Integration payload field {key} must reference controlled config instead of plaintext credentials",
+                    "CREDENTIAL_PLAINTEXT_FORBIDDEN",
+                    {"field": key},
+                )
 
 BUSINESS_CONCEPT_TYPES = BUSINESS_DOCUMENT_TYPES
 BUSINESS_MAPPING_STEP_TYPES = {"trigger", "decision", "action", "state_change", "data_change", "integration", "side_effect"}
@@ -117,6 +132,7 @@ def validate_node(n, ctx):
     _obj(n["payload"], "payload")
     missing=PAYLOAD_REQUIRED[n["kind"]]-set(n["payload"])
     if missing: raise ValidationError(f"payload missing for {n['kind']}: "+", ".join(sorted(missing)))
+    if n["kind"] == "Integration": _validate_integration_payload(n["payload"])
     if n.get("signature") is None and n.get("sub_kind","") in {"method","constructor","service_method"}: raise ValidationError("signature required for method node")
 
 def validate_edge(e, ctx, node_kinds):
