@@ -48,7 +48,7 @@ class GraphReadsHandler(Handler):
 
     def rebuild_semantic_index(self, arguments):
         repository_id = arguments["repository_id"]; target_commit = arguments["target_commit"]
-        return self.store.semantic_term_rebuild(repository_id, target_commit, arguments.get("include_statuses")) | {"repository_id": repository_id, "target_commit": target_commit}
+        return self.store.semantic_term_rebuild(repository_id, target_commit, snapshot_id=arguments.get("snapshot_id"), include_statuses=arguments.get("include_statuses")) | {"repository_id": repository_id, "target_commit": target_commit}
 
     def get_nodes(self, arguments):
         if not arguments.get("repository_id") or not arguments.get("target_commit") or "node_ids" not in arguments:

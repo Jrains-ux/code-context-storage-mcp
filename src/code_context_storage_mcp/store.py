@@ -1,4 +1,5 @@
-import json, sqlite3
+import json, sqlite3, hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 from .entities import (
  EvidenceRecord, NodeRecord, EdgeRecord, SemanticRecord, BusinessScopeRecord,
@@ -23,7 +24,10 @@ class Store:
      column=statement.upper().split('ADD COLUMN', 1)[1].strip().split()[0].lower()
      columns={row[1] for row in self.db.execute(f'PRAGMA table_info({table})')}
      if column in columns: continue
-    self.db.execute(statement)
+    try:
+     self.db.execute(statement)
+    except sqlite3.OperationalError as exc:
+     if 'duplicate column name' not in str(exc).lower(): raise
   self.db.commit()
  def close(self): self.db.close()
  enc=staticmethod(lambda v: json.dumps(v,ensure_ascii=False,sort_keys=True))
@@ -128,7 +132,8 @@ class Store:
   terms=re.findall(r'[a-z0-9_]+|[\u4e00-\u9fff]',text)
   if not terms:return {'items':[],'total':0,'truncated':False,'terms':[]}
   clauses=['repository_id=?','target_commit=?']; args=[c['repository_id'],c['target_commit']]
-  if c.get('snapshot_id'): clauses.append('(snapshot_id=? OR snapshot_id IS NULL)'); args.append(c['snapshot_id'])
+  if statuses is None: clauses.append('status=?'); args.append('accepted')
+  if c.get('snapshot_id'): clauses.append('snapshot_id=?'); args.append(c['snapshot_id'])
   if entity_types: clauses.append('entity_type IN ('+','.join('?'*len(entity_types))+')'); args.extend(entity_types)
   if statuses: clauses.append('status IN ('+','.join('?'*len(statuses))+')'); args.extend(statuses)
   rows=[self.dec(row) for row in self.db.execute('SELECT * FROM business_fts WHERE '+' AND '.join(clauses)+' ORDER BY entity_type,entity_id,normalized_token',args)]
@@ -145,28 +150,33 @@ class Store:
  def upsert(self,table,record):
   return self._insert(table,record,{'node':'node_id','edge':'edge_id','evidence':'evidence_id','node_semantic':'semantic_id'}[table])
  def rebuild_fts(self,repository_id,target_commit,include_statuses=None):
-  return self.semantic_term_rebuild(repository_id, target_commit, include_statuses)
- def semantic_term_rebuild(self,repository_id,target_commit,include_statuses=None):
+  return self.semantic_term_rebuild(repository_id, target_commit, include_statuses=include_statuses)
+ def semantic_term_rebuild(self,repository_id,target_commit,snapshot_id=None,include_statuses=None):
   statuses=tuple(include_statuses or ('accepted',))
   if not statuses: raise ValueError('include_statuses must not be empty')
   placeholders=','.join('?'*len(statuses))
   with self.db:
-   before=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
-   self.db.execute('DELETE FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit))
+   scope='repository_id=? AND target_commit=? AND snapshot_id IS ?'; scope_args=(repository_id,target_commit,snapshot_id)
+   before=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE '+scope,scope_args).fetchone()[0]
+   self.db.execute('DELETE FROM semantic_term_index WHERE '+scope,scope_args)
    rows=self.db.execute(f'''SELECT s.business_terms_json,s.node_id,s.semantic_id,s.status,s.semantic_source
      FROM node_semantic s JOIN node n ON n.node_id=s.node_id
-     WHERE s.repository_id=? AND s.target_commit=? AND s.status IN ({placeholders}) AND s.stale=0 AND n.stale=0''',(repository_id,target_commit,*statuses))
+     WHERE s.repository_id=? AND s.target_commit=? AND s.snapshot_id IS ? AND n.snapshot_id IS ? AND s.status IN ({placeholders}) AND s.stale=0 AND n.stale=0''',(repository_id,target_commit,snapshot_id,snapshot_id,*statuses))
    entries=[]
    for row in rows:
     for term in json.loads(row[0]):
      normalized=(term.get('normalized_term') or term.get('term') or '').strip().lower()
      if not normalized: continue
-     entries.append((repository_id,target_commit,normalized,term.get('concept_id'),row[1],row[2],row[3],row[4]))
-   self.db.executemany('INSERT OR IGNORE INTO semantic_term_index (repository_id,target_commit,normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source) VALUES (?,?,?,?,?,?,?,?)',entries)
-   after=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE repository_id=? AND target_commit=?',(repository_id,target_commit)).fetchone()[0]
-  return {'indexed_semantics':len({entry[5] for entry in entries}),'indexed_terms':len({entry[2] for entry in entries}),'indexed_entries':after,'removed_entries':max(0,before-after)}
- def semantic_term_search(self,repository_id,target_commit,term,limit=20):
-  rows=self.db.execute('SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND normalized_term LIKE ? ORDER BY rowid LIMIT ?',(repository_id,target_commit,'%'+term+'%',limit))
+     entries.append((repository_id,target_commit,snapshot_id,normalized,term.get('concept_id'),row[1],row[2],row[3],row[4]))
+   self.db.executemany('INSERT OR IGNORE INTO semantic_term_index (repository_id,target_commit,snapshot_id,normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source) VALUES (?,?,?,?,?,?,?,?,?)',entries)
+   after=self.db.execute('SELECT COUNT(*) FROM semantic_term_index WHERE '+scope,scope_args).fetchone()[0]
+  pairs=[{'snapshot_id':entry[2],'semantic_id':entry[6],'normalized_term':entry[3]} for entry in entries]
+  return {'snapshot_id':snapshot_id,'indexed_semantics':len({entry[6] for entry in entries}),'indexed_terms':len({entry[3] for entry in entries}),'indexed_entries':after,'removed_entries':max(0,before-after),'pairs':pairs}
+ def semantic_term_search(self,repository_id,target_commit,term,limit=20,snapshot_id=None):
+  if snapshot_id is None:
+   active=self.active_snapshot(repository_id)
+   snapshot_id=active.get('snapshot_id') if active else None
+  rows=self.db.execute("SELECT normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source,snapshot_id FROM semantic_term_index WHERE repository_id=? AND target_commit=? AND snapshot_id IS ? AND semantic_status='accepted' AND normalized_term LIKE ? ORDER BY rowid LIMIT ?",(repository_id,target_commit,snapshot_id,'%'+term+'%',limit))
   return [dict(row) for row in rows]
  def semantic_terms(self,c,terms,concept_id=None,node_ids=None,statuses=None,limit=20):
   import unicodedata
@@ -181,8 +191,8 @@ class Store:
   for term in terms:
    query='''SELECT s.business_terms_json,s.node_id,s.semantic_id,s.status,s.semantic_source
      FROM node_semantic s JOIN node n ON n.node_id=s.node_id
-     WHERE s.repository_id=? AND s.target_commit=? AND s.status IN (''' + status_marks + ''') AND s.stale=0 AND n.stale=0'''
-   for row in self.db.execute(query,[c['repository_id'],c['target_commit'],*statuses]):
+     WHERE s.repository_id=? AND s.target_commit=? AND s.snapshot_id IS ? AND n.snapshot_id IS ? AND s.status IN (''' + status_marks + ''') AND s.stale=0 AND n.stale=0'''
+   for row in self.db.execute(query,[c['repository_id'],c['target_commit'],c.get('snapshot_id'),c.get('snapshot_id'),*statuses]):
     for entry in json.loads(row[0]):
      normalized=unicodedata.normalize('NFKC', (entry.get('normalized_term') or entry.get('term') or '')).strip().casefold()
      if term not in normalized or (concept_id and entry.get('concept_id') != concept_id) or (node_ids and row[1] not in node_ids): continue
@@ -280,6 +290,68 @@ class Store:
     updated_at=CURRENT_TIMESTAMP WHERE run_id=?''',
     (status,phase,self.enc(progress),self.enc(error) if error is not None else None,checkpoint_id,status,status,run_id))
   return self.analysis_run(run_id)
+ def save_checkpoint(self,run_id,checkpoint):
+  from .validators import ValidationError
+  required=('checkpoint_id','manifest_id','source_snapshot_id','target_staging_snapshot_id','completed_phase','completed_object_ids','reference_matrix_digest','payload_digest','lease_owner','lease_expires_at','created_at')
+  if any(key not in checkpoint for key in required):
+   raise ValidationError('checkpoint is incomplete','CHECKPOINT_NOT_RESUMABLE',{'missing':[key for key in required if key not in checkpoint]})
+  run=self.analysis_run(run_id)
+  if not run: raise ValidationError('analysis run not found','JOB_NOT_FOUND')
+  with self.db:
+   changed=self.db.execute('''UPDATE analysis_run SET checkpoint_id=?,checkpoint_json=?,lease_owner=?,lease_expires_at=?,status=?,phase=?,updated_at=CURRENT_TIMESTAMP WHERE run_id=?''',
+    (checkpoint['checkpoint_id'],self.enc(checkpoint),checkpoint['lease_owner'],checkpoint['lease_expires_at'],'failed' if run['status']=='failed' else 'pending','checkpointed',run_id)).rowcount
+   if changed != 1: raise ValidationError('checkpoint was not persisted','CHECKPOINT_NOT_RESUMABLE')
+  return self.analysis_run(run_id)
+ def load_checkpoint(self,run_id):
+  run=self.analysis_run(run_id)
+  return (run or {}).get('checkpoint')
+ def acquire_lease(self,run_id,owner_id,now,expires_at):
+  with self.db:
+   changed=self.db.execute('''UPDATE analysis_run SET lease_owner=?,lease_expires_at=?,updated_at=CURRENT_TIMESTAMP
+    WHERE run_id=? AND (lease_owner IS NULL OR lease_expires_at IS NULL OR lease_expires_at<=? OR lease_owner=?)''',
+    (owner_id,expires_at,run_id,now,owner_id)).rowcount
+  return changed == 1
+ def renew_lease(self,run_id,owner_id,now,expires_at):
+  with self.db:
+   changed=self.db.execute('''UPDATE analysis_run SET lease_expires_at=?,updated_at=CURRENT_TIMESTAMP
+    WHERE run_id=? AND lease_owner=? AND lease_expires_at>?''',(expires_at,run_id,owner_id,now)).rowcount
+  return changed == 1
+ def release_lease(self,run_id,owner_id):
+  with self.db:
+   changed=self.db.execute('UPDATE analysis_run SET lease_owner=NULL,lease_expires_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE run_id=? AND lease_owner=?',(run_id,owner_id)).rowcount
+  if changed != 1:
+   from .validators import ValidationError
+   raise ValidationError('lease owner mismatch','CHECKPOINT_NOT_RESUMABLE')
+ def cancel_run(self,run_id,actor='system'):
+  from .validators import ValidationError
+  run=self.analysis_run(run_id)
+  if not run: raise ValidationError('analysis run not found','JOB_NOT_FOUND')
+  if run['status'] in {'completed','cancelled'}:
+   raise ValidationError('job is not cancellable','JOB_NOT_CANCELLABLE',retryable=False)
+  if run['status'] == 'failed' and not run.get('checkpoint'):
+   raise ValidationError('job is not cancellable','JOB_NOT_CANCELLABLE',retryable=False)
+  with self.db:
+   changed=self.db.execute('''UPDATE analysis_run SET status='cancelled',phase='cancelled',error_json=?,lease_owner=NULL,lease_expires_at=NULL,completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE run_id=? AND status IN ('pending','running','failed')''',(self.enc({'code':'CANCELLED','actor':actor}),run_id)).rowcount
+   if changed != 1: raise ValidationError('job is not cancellable','JOB_NOT_CANCELLABLE')
+  return self.analysis_run(run_id)
+ def resume_run(self,run_id,resume_operation_id,owner_id,checkpoint,now=None):
+  from .validators import ValidationError
+  run=self.analysis_run(run_id)
+  now=now or datetime.now(timezone.utc).isoformat()
+  current=self.load_checkpoint(run_id)
+  if not run or run['status'] not in {'failed','pending'} or not current or not checkpoint or any(current.get(key)!=checkpoint.get(key) for key in ('checkpoint_id','manifest_id','source_snapshot_id','target_staging_snapshot_id','reference_matrix_digest','payload_digest')):
+   raise ValidationError('checkpoint cannot be resumed','CHECKPOINT_NOT_RESUMABLE',{'commit_guarantee':'none'})
+  if current.get('lease_expires_at') and current['lease_expires_at'] <= now:
+   if not self.acquire_lease(run_id,owner_id,now,checkpoint['lease_expires_at']):
+    raise ValidationError('checkpoint lease cannot be acquired','CHECKPOINT_NOT_RESUMABLE',{'commit_guarantee':'none'})
+  elif current.get('lease_owner') and current.get('lease_owner') != owner_id:
+   raise ValidationError('checkpoint lease is owned by another worker','CHECKPOINT_NOT_RESUMABLE',{'commit_guarantee':'none','lease_owner':current.get('lease_owner')})
+  with self.db:
+   changed=self.db.execute('''UPDATE analysis_run SET status='running',phase='resuming',resume_of_operation_id=?,lease_owner=?,lease_expires_at=?,updated_at=CURRENT_TIMESTAMP WHERE run_id=? AND status IN ('failed','pending')''',(run['operation_id'],owner_id,checkpoint['lease_expires_at'],run_id)).rowcount
+   if changed != 1: raise ValidationError('checkpoint cannot be resumed','CHECKPOINT_NOT_RESUMABLE',{'commit_guarantee':'none'})
+  result=self.analysis_run(run_id)
+  result['resume_of']=run['operation_id']
+  return result
  def find_stale_analysis_runs(self, heartbeat_seconds=300):
   return [self.dec(row) for row in self.db.execute("SELECT * FROM analysis_run WHERE status='running' AND updated_at < datetime('now', ?)",(f'-{int(heartbeat_seconds)} seconds',))]
  def recover_analysis_run(self,run_id):
@@ -330,13 +402,85 @@ class Store:
  def artifact_items(self,manifest_id):
   return [self.dec(row) for row in self.db.execute('SELECT * FROM artifact_item WHERE manifest_id=? ORDER BY artifact_id',(manifest_id,))]
  def create_stale_event(self,event):
+  immutable={**event}
+  immutable.setdefault('affected_objects', [])
+  immutable.setdefault('changed_paths', [p for p in (event.get('file_path'), event.get('previous_file_path')) if p])
+  immutable.setdefault('replacement_refs', [])
+  immutable.setdefault('dependency_type', 'file_change')
+  immutable.setdefault('event_version', 1)
+  canonical={k:immutable.get(k) for k in ('event_id','operation_id','repository_id','baseline_commit','target_commit','source_snapshot_id','target_snapshot_id','object_type','object_id','change_kind','file_path','previous_file_path','reason','dependency_type','changed_paths','affected_objects','replacement_refs','event_version')}
+  canonical_json=json.dumps(canonical,ensure_ascii=False,sort_keys=True,separators=(',',':'))
+  immutable['fingerprint']=hashlib.sha256(canonical_json.encode()).hexdigest()
   with self.db:
-   self.db.execute('''INSERT INTO stale_event(event_id,operation_id,repository_id,baseline_commit,target_commit,change_kind,file_path,previous_file_path,reason,affected_objects_json)
-    VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING''',
-    (event['event_id'],event['operation_id'],event['repository_id'],event['baseline_commit'],event['target_commit'],event['change_kind'],
-     event['file_path'],event.get('previous_file_path'),event['reason'],self.enc(event.get('affected_objects',[]))))
-  row=self.db.execute('SELECT * FROM stale_event WHERE event_id=?',(event['event_id'],)).fetchone()
-  return self.dec(row)
+   self.db.execute('''INSERT INTO stale_event(event_id,operation_id,repository_id,baseline_commit,target_commit,change_kind,file_path,previous_file_path,reason,affected_objects_json,source_snapshot_id,target_snapshot_id,dependency_type,changed_paths_json,replacement_refs_json,event_version,fingerprint,object_type,object_id)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING''',
+    (immutable['event_id'],immutable['operation_id'],immutable['repository_id'],immutable['baseline_commit'],immutable['target_commit'],immutable['change_kind'],immutable['file_path'],immutable.get('previous_file_path'),immutable['reason'],self.enc(immutable['affected_objects']),immutable.get('source_snapshot_id'),immutable.get('target_snapshot_id'),immutable['dependency_type'],self.enc(immutable['changed_paths']),self.enc(immutable['replacement_refs']),immutable['event_version'],immutable['fingerprint'],immutable.get('object_type'),immutable.get('object_id')))
+  return self.stale_event_projection(immutable['event_id'])
+
+ def stale_event_projection(self,event_id):
+  row=self.db.execute('SELECT * FROM stale_event WHERE event_id=?',(event_id,)).fetchone()
+  if not row:return None
+  result=self.dec(row)
+  result['changed_paths']=result.pop('changed_paths',json.loads(result.pop('changed_paths_json','[]') or '[]'))
+  result['replacement_refs']=result.pop('replacement_refs',json.loads(result.pop('replacement_refs_json','[]') or '[]'))
+  result['affected_objects']=result.pop('affected_objects',json.loads(result.pop('affected_objects_json','[]') or '[]'))
+  return result
+
+ def validate_reference_matrix(self,matrix):
+  required={'node','edge','node_semantic','semantic_fts','biz_mapping','business_fts'}
+  from .validators import ValidationError
+  if set(matrix or {}) != required:
+   raise ValidationError('reference matrix is incomplete','ARTIFACT_CONFLICT',{'reason':'REFERENCE_MATRIX_INVALID','commit_guarantee':'none'})
+  for key,value in matrix.items():
+   if not isinstance(value,dict) or not isinstance(value.get('affected',value.get('affected_terms')),list):
+    raise ValidationError('reference matrix is invalid','ARTIFACT_CONFLICT',{'reason':'REFERENCE_MATRIX_INVALID','commit_guarantee':'none'})
+  return True
+
+ def propagate_stale_atomic(self,event,matrix):
+  from .validators import ValidationError
+  self.validate_reference_matrix(matrix)
+  affected=matrix['node']['affected']+matrix['edge']['affected']+matrix['node_semantic']['affected']+matrix['biz_mapping']['affected']
+  expected=set(event.get('affected_objects',[]))
+  if not set(affected) <= expected:
+   raise ValidationError('reference matrix does not close affected objects','ARTIFACT_CONFLICT',{'reason':'REFERENCE_MATRIX_INVALID','commit_guarantee':'none'})
+  try:
+   with self.db:
+    source_snapshot=event.get('source_snapshot_id')
+    target_snapshot=event.get('target_snapshot_id')
+    semantic_ids=matrix['node_semantic']['affected']
+    # Materialize the current source index into the staging snapshot before the
+    # source rows are transitioned to candidate/stale.  This is an index
+    # projection only; source object rows are intentionally not rewritten here.
+    if semantic_ids and source_snapshot and target_snapshot:
+     self.semantic_term_rebuild(event['repository_id'], event['baseline_commit'], snapshot_id=source_snapshot)
+     marks=','.join('?'*len(semantic_ids))
+     source_pairs=self.db.execute(
+      f'''SELECT repository_id,target_commit,normalized_term,concept_id,node_id,semantic_id,
+                 semantic_status,semantic_source
+          FROM semantic_term_index
+          WHERE repository_id=? AND snapshot_id=? AND semantic_id IN ({marks})''',
+      [event['repository_id'],source_snapshot,*semantic_ids]).fetchall()
+     self.db.executemany(
+      '''INSERT OR IGNORE INTO semantic_term_index
+         (repository_id,target_commit,snapshot_id,normalized_term,concept_id,node_id,semantic_id,semantic_status,semantic_source)
+         VALUES (?,?,?,?,?,?,?,?,?)''',
+      [(row['repository_id'],event['target_commit'],target_snapshot,row['normalized_term'],row['concept_id'],row['node_id'],row['semantic_id'],row['semantic_status'],row['semantic_source']) for row in source_pairs])
+    else:
+     source_pairs=[]
+    self.create_stale_event(event)
+    def mark(table,column,ids,updates):
+     if not ids:return
+     marks=','.join('?'*len(ids)); self.db.execute(f'UPDATE {table} SET {updates} WHERE {column} IN ({marks})',[*ids])
+    if matrix['node']['stale']: self.db.execute(f"UPDATE node SET stale=1,stale_reason=? WHERE node_id IN ({','.join('?'*len(matrix['node']['stale']))})",[event['reason'],*matrix['node']['stale']])
+    if matrix['edge']['stale']: self.db.execute(f"UPDATE edge SET stale=1,stale_reason=? WHERE edge_id IN ({','.join('?'*len(matrix['edge']['stale']))})",[event['reason'],*matrix['edge']['stale']])
+    if matrix['node_semantic']['stale']: self.db.execute(f"UPDATE node_semantic SET stale=1,stale_reason=?,status='candidate' WHERE semantic_id IN ({','.join('?'*len(matrix['node_semantic']['stale']))})",[event['reason'],*matrix['node_semantic']['stale']])
+    if matrix['biz_mapping']['stale']: self.db.execute(f"UPDATE biz_mapping SET status='candidate',decision_status='candidate',stale_reason=? WHERE mapping_id IN ({','.join('?'*len(matrix['biz_mapping']['stale']))})",[event['reason'],*matrix['biz_mapping']['stale']])
+    self.db.execute('DELETE FROM business_fts WHERE entity_type=? AND entity_id IN (%s)' % ','.join('?'*len(matrix['biz_mapping']['affected'])), ['mapping',*matrix['biz_mapping']['affected']]) if matrix['biz_mapping']['affected'] else None
+   semantic_pairs=[{'snapshot_id':target_snapshot,'semantic_id':row['semantic_id'],'normalized_term':row['normalized_term']} for row in source_pairs]
+   return {'reference_matrix':matrix,'event_id':event['event_id'],'target_staging_snapshot_id':target_snapshot,'active_snapshot_unchanged':True,'derived_index_results':{'semantic_fts':{'snapshot_id':target_snapshot,'removed_entries':len(source_pairs),'indexed_entries':len(semantic_pairs),'indexed_semantics':len({item['semantic_id'] for item in semantic_pairs}),'indexed_terms':len({item['normalized_term'] for item in semantic_pairs}),'pairs':semantic_pairs},'business_fts':'rebuilt'}}
+  except ValidationError: raise
+  except sqlite3.Error as exc:
+   raise ValidationError(str(exc),'ARTIFACT_CONFLICT',{'reason':'REFERENCE_MATRIX_INVALID','commit_guarantee':'none'})
  def mark_stale_for_event(self,event):
   paths=[event['file_path']]
   if event.get('previous_file_path'): paths.append(event['previous_file_path'])
@@ -364,7 +508,7 @@ class Store:
    self.db.execute('UPDATE stale_event SET affected_objects_json=? WHERE event_id=?',(self.enc(affected),event['event_id']))
   return affected
  def stale_events(self,operation_id):
-  return [self.dec(row) for row in self.db.execute('SELECT * FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
+  return [self.stale_event_projection(row['event_id']) for row in self.db.execute('SELECT event_id FROM stale_event WHERE operation_id=? ORDER BY created_at,event_id',(operation_id,))]
  def record_stale_event(self,event):
   from .validators import ValidationError
   snapshot_id=event.get('snapshot_id')
@@ -569,7 +713,11 @@ class Store:
   q='SELECT * FROM node WHERE repository_id=? AND target_commit=?'; a=[c['repository_id'],c['target_commit']]; sf,sa=self._snapshot_filter(c,'node'); q+=sf; a+=sa
   if ids:q+=f" AND node_id IN ({','.join('?'*len(ids))})"; a+=ids
   if file_path:q+=' AND file_path=?'; a.append(file_path)
-  return [self.dec(r) for r in self.db.execute(q,a)]
+  rows=[self.dec(r) for r in self.db.execute(q,a)]
+  if c.get('snapshot_id'):
+   active=(self.active_snapshot(c['repository_id']) or {}).get('snapshot_id')
+   for row in rows: row['old_evidence_trace_only']=row.get('snapshot_id') != active
+  return rows
  def search_nodes(self,c,terms,limit=20):
   rows=[self.dec(r) for r in self.db.execute('SELECT * FROM node WHERE repository_id=? AND target_commit=? ORDER BY node_id',(c['repository_id'],c['target_commit']))]
   matches=[]
@@ -693,19 +841,24 @@ class Store:
  def semantics(self,c,ids,include_stale=False):
   if not ids:return []
   active=" AND status='accepted' AND stale=0" if not include_stale else ""
-  sf,sa=self._snapshot_filter(c,'node_semantic'); q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=?{sf} AND node_id IN ({','.join('?'*len(ids))}){active}"; return [self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*sa,*ids])]
+  sf,sa=self._snapshot_filter(c,'node_semantic'); q=f"SELECT * FROM node_semantic WHERE repository_id=? AND target_commit=?{sf} AND node_id IN ({','.join('?'*len(ids))}){active}"
+  results=[self.dec(r) for r in self.db.execute(q,[c['repository_id'],c['target_commit'],*sa,*ids])]
+  for result in results: result['stale']=bool(result['stale'])
+  return results
  def semantic_by_id(self,c,semantic_id):
   from .validators import ValidationError
   row=self.db.execute('SELECT * FROM node_semantic WHERE semantic_id=? AND repository_id=? AND target_commit=?',(semantic_id,c['repository_id'],c['target_commit'])).fetchone()
   if row is None: raise ValidationError('semantic not found','not_found')
-  return self.dec(row)
+  result=self.dec(row)
+  result['stale']=bool(result['stale'])
+  return result
  def confirm_semantic(self,c,semantic_id,confirmed_by,expected_version):
   from .validators import ValidationError
   with self.db:
    cursor=self.db.execute("UPDATE node_semantic SET status='accepted',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP,version=version+1 WHERE semantic_id=? AND repository_id=? AND target_commit=? AND status='candidate' AND stale=0 AND version=?",(confirmed_by,semantic_id,c['repository_id'],c['target_commit'],expected_version))
    if cursor.rowcount != 1: raise ValidationError('semantic version conflict','version_conflict',retryable=True)
    result=self.semantic_by_id(c,semantic_id)
-   self.semantic_term_rebuild(c['repository_id'],c['target_commit'])
+   self.semantic_term_rebuild(c['repository_id'],c['target_commit'],snapshot_id=c.get('snapshot_id'))
   return result
  def node_kind_map(self,c): return {r['node_id']:r['kind'] for r in self.db.execute('SELECT node_id,kind FROM node WHERE repository_id=? AND target_commit=?',(c['repository_id'],c['target_commit']))}
  def graph(self,c,seeds,direction='out',depth=1,edge_types=None,node_budget=100,edge_budget=200,stop_sub_kinds=None):

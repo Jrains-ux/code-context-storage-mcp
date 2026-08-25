@@ -1,0 +1,17 @@
+{
+  "repository_id": "fixture-repo",
+  "target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "snapshot_id": "fixture-snapshot",
+  "tool_version": "tool-1",
+  "config_version": "config-1",
+  "golden_set_version": "golden-1",
+  "samples": [
+    {
+      "sample_id": "s1",
+      "query": "find entry",
+      "expected_node_ids": [
+        "n-1"
+      ]
+    }
+  ]
+}

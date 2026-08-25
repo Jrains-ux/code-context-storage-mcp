@@ -72,17 +72,90 @@ class SyncHandler(Handler):
                 "error": None, "checkpoint_id": None,
             }
             self.store.create_analysis_run(payload["operation_id"], run)
+            active_snapshot = self.store.active_snapshot(payload["repository_id"])
+            if active_snapshot:
+                active_snapshot = self.store.snapshot_catalog(active_snapshot.get("snapshot_id"))
+            propagation_snapshot = None
+            if active_snapshot:
+                propagation_snapshot = self.store.create_staging_snapshot(
+                    self.store.sync_operation(payload["operation_id"]),
+                    {"manifest_id": active_snapshot.get("manifest_id"), "artifact_hash": ""},
+                    active_snapshot.get("snapshot_id"),
+                )
+            source_context = {
+                "repository_id": payload["repository_id"],
+                "target_commit": payload["baseline_commit"],
+                "snapshot_id": active_snapshot.get("snapshot_id") if active_snapshot else None,
+            }
+            propagation_results = []
             for change in changes:
-                event = self.store.create_stale_event({
+                if active_snapshot and change["change_kind"] == "renamed" and not change.get("replacement_refs"):
+                    raise ValidationError("rename requires replacement evidence", "EVIDENCE_REQUIRED", {"commit_guarantee": "none"})
+                event_input = {
                     "event_id": "stale-" + payload["operation_id"] + "-" + change["file_path"],
                     "operation_id": payload["operation_id"], "repository_id": payload["repository_id"],
                     "baseline_commit": payload["baseline_commit"], "target_commit": payload["target_commit"],
                     "change_kind": change["change_kind"], "file_path": change["file_path"],
                     "previous_file_path": change.get("previous_file_path"),
                     "reason": "changed_file_requires_reanalysis", "affected_objects": [],
-                })
-                self.store.mark_stale_for_event(event)
+                    "source_snapshot_id": active_snapshot.get("snapshot_id") if active_snapshot else None,
+                    "target_snapshot_id": propagation_snapshot.get("snapshot_id") if propagation_snapshot else None,
+                    "replacement_refs": change.get("replacement_refs", []),
+                }
+                if propagation_snapshot:
+                    closure = self.service.impact_closure(
+                        payload["operation_id"], source_context,
+                        record_stale_events=False,
+                    )
+                    semantic_rows = self.store.semantics(
+                        source_context, closure["node_ids"], include_stale=True,
+                    ) if closure["node_ids"] else []
+                    semantic_terms = sorted({
+                        str(term.get("normalized_term") or term.get("term"))
+                        for row in semantic_rows
+                        for term in row.get("business_terms", [])
+                        if term.get("normalized_term") or term.get("term")
+                    })
+                    mapping_rows = [
+                        row for row in self.store.business_mappings(source_context)
+                        if row.get("mapping_id") in set(closure["mapping_ids"])
+                    ]
+                    business_terms = sorted({
+                        str(value).strip().lower()
+                        for row in mapping_rows
+                        for value in (row.get("title"), row.get("requirement"), row.get("summary"))
+                        if value and str(value).strip()
+                    })
+                    semantic_pairs = [
+                        f"{row['semantic_id']}:{term}"
+                        for row in semantic_rows for term in semantic_terms
+                    ]
+                    business_pairs = [
+                        f"{row['mapping_id']}:{term}"
+                        for row in mapping_rows for term in business_terms
+                    ]
+                    matrix = {
+                        "node": {"affected": closure["node_ids"], "stale": closure["node_ids"], "replacement": []},
+                        "edge": {"affected": closure["edge_ids"], "stale": closure["edge_ids"], "replacement": []},
+                        "node_semantic": {"affected": closure["semantic_ids"], "stale": closure["semantic_ids"], "candidate": []},
+                        "semantic_fts": {"affected_terms": semantic_terms, "removed_pairs": semantic_pairs, "rebuilt_pairs": semantic_pairs},
+                        "biz_mapping": {"affected": closure["mapping_ids"], "stale": closure["mapping_ids"], "candidate": []},
+                        "business_fts": {"affected_terms": business_terms, "removed_pairs": business_pairs, "rebuilt_pairs": business_pairs},
+                    }
+                    event_input["affected_objects"] = closure["node_ids"] + closure["edge_ids"] + closure["semantic_ids"] + closure["mapping_ids"]
+                    propagation_results.append(self.store.propagate_stale_atomic(event_input, matrix))
+                else:
+                    event = self.store.create_stale_event(event_input)
+                    self.store.mark_stale_for_event(event)
             result = self._operation_result(payload, "accepted")
+            if propagation_results:
+                result.update({
+                    "reference_matrix": propagation_results[-1]["reference_matrix"],
+                    "target_staging_snapshot_id": propagation_snapshot.get("snapshot_id"),
+                    "active_snapshot_unchanged": True,
+                    "old_evidence_trace_only": True,
+                    "derived_index_results": propagation_results[-1]["derived_index_results"],
+                })
             if key:
                 self.idempotency.complete("update", value["repository_id"], value["target_commit"], key, owner_id, result)
             return result
@@ -175,7 +248,7 @@ class SyncHandler(Handler):
         active = self.store.get_active_snapshot(operation["repository_id"])
         active_id = active.get("snapshot_id") if active else None
         if active_id != expected_parent:
-            raise ValidationError("active snapshot changed", "CAS_VERSION_MISMATCH", retryable=True)
+            raise ValidationError("active snapshot changed", "CAS_VERSION_MISMATCH", {"commit_guarantee": "none", "expected_parent_snapshot_id": expected_parent, "actual_parent_snapshot_id": active_id}, retryable=True)
         run = self.store.analysis_run(arguments["run_id"])
         if not run or run["operation_id"] != operation["operation_id"]:
             raise ValidationError("run does not belong to operation", "SYNC_GATE_BLOCKED")
@@ -239,14 +312,39 @@ class SyncHandler(Handler):
         operation = self._operation(arguments)
         action = arguments.get("action")
         run = self.store.analysis_run_for_operation(operation["operation_id"])
-        if action == "cancel" and run:
-            self.store.update_analysis_run(run["run_id"], "cancelled", "cancelled", run.get("progress", {}), {"code": "CANCELLED"})
+        if not run:
+            raise ValidationError("analysis run not found", "JOB_NOT_FOUND")
+        if action == "cancel":
+            active_before = self.store.active_snapshot(operation["repository_id"])
+            self.store.cancel_run(run["run_id"], arguments.get("actor", "system"))
             operation = self.store.update_sync_status(operation["operation_id"], "cancelled", {"code": "CANCELLED"})
-        elif action in {"retry", "resume"} and run and run["status"] == "failed":
-            if action == "resume" and not run.get("checkpoint_id"):
-                raise ValidationError("job has no checkpoint", "CHECKPOINT_NOT_FOUND")
-            self.store.update_analysis_run(run["run_id"], "running", "resuming" if action == "resume" else "retrying", run.get("progress", {}))
-            operation = self.store.update_sync_status(operation["operation_id"], "accepted")
+            return self._result(operation, "cancelled", {"job_id": operation["operation_id"], "error": operation.get("error"), "active_snapshot_unchanged": self.store.active_snapshot(operation["repository_id"]) == active_before})
+        if action == "resume":
+            key = arguments.get("idempotency_key")
+            owner_id = None
+            if key:
+                claim = self.idempotency.claim("job_resume", operation["repository_id"], operation["target_commit"], key, arguments)
+                if claim["state"] == "conflict":
+                    raise ValidationError("operation payload conflicts with prior resume", "OPERATION_PAYLOAD_CONFLICT", {"commit_guarantee": "none"})
+                if claim["state"] == "succeeded":
+                    return claim["result"] or {}
+                if claim["state"] == "running":
+                    return {"status": "running", "operation_id": arguments.get("resume_operation_id", operation["operation_id"]), "idempotent_replay": True, "retryable": True}
+                owner_id = claim["owner_id"]
+            checkpoint = self.store.load_checkpoint(run["run_id"])
+            if not checkpoint:
+                if key and owner_id: self.idempotency.fail("job_resume", operation["repository_id"], operation["target_commit"], key, owner_id, {"code":"CHECKPOINT_NOT_RESUMABLE","retryable":False})
+                raise ValidationError("checkpoint cannot be resumed", "CHECKPOINT_NOT_RESUMABLE", {"commit_guarantee": "none"})
+            resume_operation_id = arguments.get("resume_operation_id")
+            if not resume_operation_id or resume_operation_id == operation["operation_id"]:
+                raise ValidationError("resume requires a new operation identity", "CHECKPOINT_NOT_RESUMABLE", {"commit_guarantee": "none"})
+            resumed = self.store.resume_run(run["run_id"], resume_operation_id, arguments.get("actor", "resume-worker"), checkpoint)
+            result = self._result(operation, "accepted", {"job_id": operation["operation_id"], "operation_id": resume_operation_id, "resume_of": operation["operation_id"], "checkpoint_id": checkpoint["checkpoint_id"], "active_snapshot_unchanged": True, "idempotent_replay": True, "error": None})
+            if key:
+                self.idempotency.complete("job_resume", operation["repository_id"], operation["target_commit"], key, owner_id, result)
+            return result
+        if action == "retry":
+            raise ValidationError("retry requires a verified checkpoint and new identity", "CHECKPOINT_NOT_RESUMABLE", {"commit_guarantee": "none"})
         return self._result(operation, operation["status"], {"job_id": operation["operation_id"], "error": operation.get("error")})
 
     def status(self, arguments):
@@ -316,7 +414,7 @@ class SyncHandler(Handler):
                 raise ValidationError("change status must be A, M, D, R, added, modified, deleted, or renamed")
             if kind == "renamed" and not change.get("previous_path"):
                 raise ValidationError("renamed changes require previous_path")
-            normalized.append({"change_kind": kind, "file_path": change["path"], "previous_file_path": change.get("previous_path")})
+            normalized.append({"change_kind": kind, "file_path": change["path"], "previous_file_path": change.get("previous_path"), "replacement_refs": change.get("replacement_refs", [])})
         return normalized
 
     @staticmethod

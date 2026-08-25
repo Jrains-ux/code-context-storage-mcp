@@ -39,6 +39,7 @@ def test_semantic_confirmation_is_candidate_only_and_cas(router):
     router.dispatch("node_semantic_batch_upsert", {"context": context, "semantics": [semantic]})
     accepted = router.dispatch("semantic_confirm", {"context": context, "semantic_id": "semantic-a", "confirmed_by": "reviewer-1", "expected_version": 1})
     assert accepted["status"] == "accepted"
+    assert accepted["stale"] is False
     assert accepted["version"] == 2
     with pytest.raises(ValidationError, match="version"):
         router.dispatch("semantic_confirm", {"context": context, "semantic_id": "semantic-a", "confirmed_by": "reviewer-2", "expected_version": 1})

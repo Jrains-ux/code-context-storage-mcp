@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: code-context-storage-mcp
+Version: 0.1.0
+Summary: Storage MCP server for the code-context knowledge base
+Requires-Python: >=3.11
+Requires-Dist: fastmcp==3.4.7

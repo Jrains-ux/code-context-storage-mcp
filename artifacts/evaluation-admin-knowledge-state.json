@@ -1,0 +1,12 @@
+{
+  "module": "07-evaluation-admin-knowledge",
+  "status": "BLOCKED_PUBLIC_ENTRY",
+  "missing_entries": [
+    "evaluation",
+    "evaluation_runs",
+    "golden_set",
+    "query_trace",
+    "snapshot_list"
+  ],
+  "\u89e3\u9664\u6761\u4ef6": "\u516c\u5f00\u5bf9\u5e94 MCP/stdio tool \u6216\u914d\u7f6e\u53ef\u56de\u653e\u7684 Knowledge Generate command"
+}

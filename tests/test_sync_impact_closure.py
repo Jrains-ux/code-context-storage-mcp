@@ -71,3 +71,17 @@ def test_renamed_file_keeps_previous_path_in_impact_set(tmp_path):
         assert "n1" in closure["node_ids"]
     finally:
         store.close()
+
+
+def test_public_update_closure_can_read_baseline_without_diagnostic_side_effects(tmp_path):
+    store = Store(str(tmp_path / "db"))
+    try:
+        seed(store)
+        update(store, [{"status": "M", "path": "changed.py"}])
+        closure = SyncService(store).impact_closure(
+            "sync-1", {"repository_id": "repo", "target_commit": "target"},
+            record_stale_events=False,
+        )
+        assert set(closure["node_ids"]) == {"n1", "n2"}
+    finally:
+        store.close()

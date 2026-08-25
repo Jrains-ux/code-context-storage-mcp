@@ -14,13 +14,16 @@ class SemanticIndex:
         self,
         repository_id: str,
         target_commit: str,
+        snapshot_id: str | None = None,
         include_statuses: tuple[str, ...] | list[str] | None = None,
     ) -> dict:
         return self.store.semantic_term_rebuild(
-            repository_id, target_commit, include_statuses
+            repository_id, target_commit, snapshot_id=snapshot_id,
+            include_statuses=include_statuses
         )
 
     def search(
-        self, repository_id: str, target_commit: str, term: str, limit: int = 20
+        self, repository_id: str, target_commit: str, term: str, limit: int = 20,
+        snapshot_id: str | None = None,
     ) -> list[dict]:
-        return self.store.semantic_term_search(repository_id, target_commit, term, limit)
+        return self.store.semantic_term_search(repository_id, target_commit, term, limit, snapshot_id)

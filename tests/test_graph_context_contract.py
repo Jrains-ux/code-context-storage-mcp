@@ -113,6 +113,33 @@ def seed_graph(store):
     )
 
 
+def test_graph_context_returns_boolean_stale_for_node_semantics(store):
+    seed_graph(store)
+    router = ToolRouter(store)
+    confirmed = router.dispatch("semantic_confirm", {
+        "context": CONTEXT_A,
+        "semantic_id": "semantic-timeout",
+        "confirmed_by": "graph-contract-reviewer",
+        "expected_version": 1,
+    })
+    assert confirmed["stale"] is False
+
+    result = router.dispatch("graph_context_get", {
+        **CONTEXT_A,
+        "start_node_ids": ["timeout-trigger"],
+        "direction": "out",
+        "depth": 0,
+        "include": ["node_semantics"],
+    })
+    semantics = [
+        item for item in result["node_semantics"]
+        if item["semantic_id"] == "semantic-timeout"
+    ]
+    assert len(semantics) == 1
+    assert semantics[0]["status"] == "accepted"
+    assert semantics[0]["stale"] is False
+
+
 def test_graph_context_returns_design_aligned_subgraph(store):
     seed_graph(store)
 

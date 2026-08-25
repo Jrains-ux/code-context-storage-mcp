@@ -1,5 +1,6 @@
 from typing import TypedDict
 import hashlib
+import json
 from pathlib import Path
 from ..validators import ValidationError
 
@@ -85,6 +86,22 @@ class SyncService:
             self.store.update_analysis_run(run["run_id"], "running", stage, progress, checkpoint_id=checkpoint_id)
             self.store.update_analysis_run(run["run_id"], "failed", stage, progress,
                 {"code": "FAILURE_INJECTED", "stage": stage, "retryable": stage != "git"}, checkpoint_id=checkpoint_id)
+            import datetime
+            now = datetime.datetime.now(datetime.timezone.utc)
+            checkpoint = {
+                "checkpoint_id": checkpoint_id,
+                "manifest_id": "manifest-" + operation_id,
+                "source_snapshot_id": "",
+                "target_staging_snapshot_id": "",
+                "completed_phase": "validated",
+                "completed_object_ids": [],
+                "reference_matrix_digest": hashlib.sha256((operation_id + ":reference-matrix").encode()).hexdigest(),
+                "payload_digest": hashlib.sha256(json.dumps(arguments, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+                "lease_owner": "failure-injection",
+                "lease_expires_at": (now - datetime.timedelta(seconds=1)).isoformat(),
+                "created_at": now.isoformat(),
+            }
+            self.store.save_checkpoint(run["run_id"], checkpoint)
             self.store.update_sync_status(operation_id, "failed", {"code": "FAILURE_INJECTED", "stage": stage, "checkpoint_id": checkpoint_id, "retryable": stage != "git"})
             return {"operation_id": operation_id, "repository_id": context["repository_id"], "target_commit": target,
                     "run_id": run["run_id"], "status": "failed", "checkpoint_id": checkpoint_id,
@@ -134,7 +151,7 @@ class SyncService:
         if nodes or evidence: self.store.atomic_facts(nodes, evidence, snapshot_id)
         if edges: self.store.atomic_edges(edges, snapshot_id)
         if semantics: self.store.atomic_semantics(semantics, snapshot_id)
-        if semantics: self.store.semantic_term_rebuild(context["repository_id"], target)
+        if semantics: self.store.semantic_term_rebuild(context["repository_id"], target, snapshot_id=snapshot_id)
         self.store.update_analysis_run(run["run_id"], "running", "validating", {"files": {"required": len(files), "completed": len(files), "failed": 0}})
         self.store.update_analysis_run(run["run_id"], "completed", "completed", {"files": {"required": len(files), "completed": len(files), "failed": 0}})
         self.store.update_sync_status(operation_id, "completed")
@@ -204,22 +221,9 @@ class SyncService:
         if not operation:
             raise ValidationError("sync operation not found", "JOB_NOT_FOUND")
         events = self.store.stale_events(operation_id)
-        enriched=[]
-        for event in events:
-            affected=event.get("affected_objects") or []
-            enriched.append({**event,
-                "old_snapshot_id": event.get("old_snapshot_id") or context.get("snapshot_id"),
-                "new_snapshot_id": event.get("new_snapshot_id") or None,
-                "changed_paths": [p for p in (event.get("file_path"), event.get("previous_file_path")) if p],
-                "dependency_type": event.get("dependency_type") or "file_change",
-                "replacement_refs": event.get("replacement_refs") or [],
-                "resolved_at": event.get("resolved_at"),
-                "dismissed": bool(event.get("dismissed", False)),
-                "status": event.get("status") or "stale",
-                "affected_objects": affected})
         return {"operation_id": operation_id, "repository_id": context["repository_id"],
-                "target_commit": context.get("target_commit"), "events": enriched,
-                "total": len(enriched), "truncated": False}
+                "target_commit": context.get("target_commit"), "events": events,
+                "total": len(events), "truncated": False}
 
     # Canonical protocol name introduced by module 02.  Keep the original
     # ``stale_event`` entry point for existing clients while exposing the
@@ -285,7 +289,7 @@ class SyncService:
                 "repository_id": context.get("repository_id"), "target_commit": context.get("target_commit"),
                 "snapshot_id": context.get("snapshot_id")}
 
-    def impact_closure(self, operation_id: str, context: dict) -> ImpactClosure:
+    def impact_closure(self, operation_id: str, context: dict, record_stale_events: bool = True) -> ImpactClosure:
         changes = self.store.sync_changes(operation_id)
         files = [change["file_path"] for change in changes]
         previous_files = [change["previous_file_path"] for change in changes if change.get("previous_file_path")]
@@ -317,7 +321,7 @@ class SyncService:
             if change["change_kind"] == "added" and not any(node.get("file_path") == change["file_path"] for node in nodes):
                 unresolved.append({"file": change["file_path"], "reason": "no_analysis_artifact"})
         for change in changes:
-            if change["change_kind"] in {"deleted", "renamed"}:
+            if record_stale_events and change["change_kind"] in {"deleted", "renamed"}:
                 event = self.store.create_stale_event({
                     "event_id": f"stale-{operation_id}-{change['file_path']}",
                     "operation_id": operation_id,

@@ -1,0 +1,2 @@
+[console_scripts]
+code-context-storage-mcp = code_context_storage_mcp.server:main

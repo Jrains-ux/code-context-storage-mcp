@@ -1,5 +1,21 @@
 import pytest
 from code_context_storage_mcp.validators import ValidationError, validate_business_directory, validate_business_mapping
+from code_context_storage_mcp.entities import BusinessMappingRecord
+
+
+def test_business_mapping_record_round_trips_decision_status():
+    record = BusinessMappingRecord.from_record({
+        "mapping_id": "m", "repository_id": "r", "target_commit": "c", "biz_id": "b",
+        "scope_id": "s", "domain_id": "d", "concept_id": "p", "context_id": "x",
+        "document_type": "flow", "title": "T", "requirement": "R", "summary": "M",
+        "preconditions": [], "trigger": {}, "state_changes": [], "data_changes": [],
+        "side_effects": [], "nodes": [], "edges": [], "evidence_refs": [],
+        "status": "candidate", "decision_status": "candidate", "source": "ai_inferred",
+        "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+        "steps": [],
+    })
+    assert record.decision_status == "candidate"
+    assert record.to_record()["decision_status"] == "candidate"
 from test_business_tools import payload
 
 
